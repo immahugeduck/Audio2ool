@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { BookOpen, Waves, AlertTriangle, Info, Search, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Waves, AlertTriangle, Info, Search, X } from 'lucide-react';
+import { SpectraLogo } from './SpectraLogo';
 
 interface AcousticGuideProps {
   isOpen: boolean;
@@ -9,37 +10,54 @@ interface AcousticGuideProps {
 export const AcousticGuide: React.FC<AcousticGuideProps> = ({ isOpen, onClose }) => {
   const [activeTab, setActiveTab] = useState<'whatToLookFor' | 'frequencyBlueprint' | 'diagnostics' | 'glossary'>('whatToLookFor');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="acoustic-guide-title"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-surface border border-border rounded-[20px] max-w-4xl w-full shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
         {/* Header */}
-        <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-wide">
-                Professional Sound Analysis & Diagnostic Guide
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <SpectraLogo size="sm" showWordmark={false} />
+            <div className="min-w-0">
+              <h3 id="acoustic-guide-title" className="text-base font-semibold text-text truncate">
+                Sound Analysis &amp; Diagnostic Guide
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-text-muted mt-0.5 truncate">
                 Acoustic baseline info, frequency reference blueprints, and noise troubleshooting
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             id="btn-close-acoustic-guide"
-            className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 cursor-pointer transition-all"
+            aria-label="Close diagnostic guide"
+            className="w-10 h-10 rounded-xl bg-surface-2 hover:bg-border border border-border text-text-muted hover:text-text flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 stroke-[1.5]" />
           </button>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-slate-800 bg-slate-950/50 px-5 gap-2 overflow-x-auto">
+        <div className="flex border-b border-border bg-surface-2/60 px-5 gap-2 overflow-x-auto">
           {[
             { id: 'whatToLookFor', label: 'What to Look For', icon: Search },
             { id: 'frequencyBlueprint', label: 'Frequency Spectrum Blueprint', icon: Waves },

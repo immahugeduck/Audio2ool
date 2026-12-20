@@ -1,7 +1,6 @@
 import React from 'react';
 import { VisualizerSettings, VisualizationMode, FrequencyZoomPreset } from '../types';
 import {
-  Sliders,
   BarChart2,
   Layers,
   Waves,
@@ -9,7 +8,6 @@ import {
   Grid,
   Eye,
   Activity,
-  ZoomIn,
   Palette,
 } from 'lucide-react';
 import { getPresetById } from '../utils/colorGradients';
@@ -31,14 +29,13 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
     desc: string;
     icon: React.ReactNode;
   }[] = [
-    { id: 'bars', label: 'Precision Bars', desc: 'Calibrated FFT Spectrum', icon: <BarChart2 className="w-3.5 h-3.5" /> },
-    { id: 'curve', label: 'Spectral Spline', desc: 'Continuous SPL Contour', icon: <Waves className="w-3.5 h-3.5" /> },
-    { id: 'oscilloscope', label: 'Oscilloscope', desc: 'Zero-Cross Wave Line', icon: <Activity className="w-3.5 h-3.5" /> },
-    { id: 'waveform', label: 'Waveform', desc: 'Time-Domain (ms axis)', icon: <Eye className="w-3.5 h-3.5" /> },
-    { id: 'waterfall', label: '3D Waterfall', desc: '3D Spectral Rainfall', icon: <Layers className="w-3.5 h-3.5" /> },
-    { id: 'spectrogram', label: '2D Heatmap', desc: 'Time-Frequency Map', icon: <Grid className="w-3.5 h-3.5" /> },
-    { id: 'hybrid', label: 'Dual Scope', desc: 'FFT + Oscilloscope', icon: <Sun className="w-3.5 h-3.5" /> },
-    { id: 'goniometer', label: 'Goniometer', desc: 'Stereo L/R Phase', icon: <Activity className="w-3.5 h-3.5" /> },
+    { id: 'bars', label: 'Precision Bars', desc: 'FFT Spectrum', icon: <BarChart2 className="w-4 h-4 stroke-[1.5]" /> },
+    { id: 'curve', label: 'Spectral Spline', desc: 'SPL Contour', icon: <Waves className="w-4 h-4 stroke-[1.5]" /> },
+    { id: 'oscilloscope', label: 'Oscilloscope', desc: 'Zero-Cross Wave', icon: <Activity className="w-4 h-4 stroke-[1.5]" /> },
+    { id: 'waveform', label: 'Waveform', desc: 'Time Envelope', icon: <Eye className="w-4 h-4 stroke-[1.5]" /> },
+    { id: 'waterfall', label: '3D Waterfall', desc: 'Spectral Depth', icon: <Layers className="w-4 h-4 stroke-[1.5]" /> },
+    { id: 'spectrogram', label: '2D Heatmap', desc: 'Time-Frequency', icon: <Grid className="w-4 h-4 stroke-[1.5]" /> },
+    { id: 'hybrid', label: 'Dual Scope', desc: 'FFT + Scope', icon: <Sun className="w-4 h-4 stroke-[1.5]" /> },
   ];
 
   const zoomPresets: {
@@ -48,13 +45,13 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
     min: number;
     max: number;
   }[] = [
-    { id: 'full', label: 'Full Spectrum', rangeLabel: '20 Hz – 20 kHz', min: 20, max: 20000 },
+    { id: 'full', label: 'Full', rangeLabel: '20 Hz – 20 kHz', min: 20, max: 20000 },
     { id: 'sub-bass', label: 'Sub & Bass', rangeLabel: '20 – 250 Hz', min: 20, max: 250 },
     { id: 'mid-vocal', label: 'Speech & Mid', rangeLabel: '200 Hz – 4 kHz', min: 200, max: 4000 },
     { id: 'treble-air', label: 'Treble & Air', rangeLabel: '4 – 20 kHz', min: 4000, max: 20000 },
     {
       id: 'custom',
-      label: 'Custom Span',
+      label: 'Custom',
       rangeLabel: `${settings.minFreqHz} Hz – ${
         settings.maxFreqHz >= 1000
           ? `${(settings.maxFreqHz / 1000).toFixed(1)}k`
@@ -65,10 +62,10 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
     },
   ];
 
-  const fftSizes = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768];
+  const fftSizes = [256, 512, 1024, 2048, 4096, 8192];
   const activeColorPreset = getPresetById(settings.spectrogramColorMap || settings.colorPresetId);
 
-  const handleZoomSelect = (preset: typeof zoomPresets[0]) => {
+  const handleZoomSelect = (preset: (typeof zoomPresets)[0]) => {
     if (preset.id === 'custom') {
       updateSettings({ zoomPreset: 'custom' });
     } else {
@@ -81,77 +78,75 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col gap-4">
-      {/* Top Row: View Mode Switcher Header & Quick Settings Trigger */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
-            <Sliders className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-white">
-              Visualizer Views, Frequency Span &amp; Scope Calibration
-            </h2>
-            <p className="text-xs text-slate-400">
-              Select display mode, inspect sub-band frequency ranges, and calibrate dBFS floor/ceiling
-            </p>
-          </div>
+    <section
+      aria-label="Visualizer views and scope calibration"
+      className="bg-surface border border-border rounded-xl p-4 sm:p-6 flex flex-col gap-5"
+    >
+      {/* Header Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-text">
+            Display Mode &amp; Scope Calibration
+          </h2>
+          <p className="text-xs text-text-muted mt-0.5">
+            Select visualization geometry, inspect frequency spans, and tune FFT scaling
+          </p>
         </div>
 
         {onOpenSettings && (
           <button
+            type="button"
             onClick={() => onOpenSettings('color')}
             id="btn-controls-open-settings"
-            className="px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-cyan-300 flex items-center gap-2 cursor-pointer transition-colors self-start sm:self-auto shrink-0"
+            className="min-h-[40px] px-3.5 rounded-xl bg-surface-2 hover:bg-border border border-border text-xs font-medium text-text flex items-center gap-2 cursor-pointer transition-colors duration-150 self-start sm:self-auto shrink-0 whitespace-nowrap active:scale-[0.97]"
           >
-            <Palette className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Heatmap: {activeColorPreset.name}</span>
+            <Palette className="w-4 h-4 stroke-[1.5] text-accent shrink-0" />
+            <span>Color Map: {activeColorPreset.name}</span>
           </button>
         )}
       </div>
 
       {/* 1. Display / View Mode Selector */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+      <div
+        role="radiogroup"
+        aria-label="Visualization mode"
+        className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2"
+      >
         {modes.map((m) => {
           const isSelected = settings.mode === m.id;
           return (
             <button
               key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
               onClick={() => updateSettings({ mode: m.id })}
               id={`btn-mode-${m.id}`}
-              className={`flex items-center gap-2.5 p-2.5 rounded-xl text-left border transition-colors cursor-pointer ${
+              className={`min-h-[48px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left border transition-colors duration-150 cursor-pointer active:scale-[0.97] ${
                 isSelected
-                  ? 'bg-cyan-500/15 border-cyan-400 text-white'
-                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                  ? 'bg-accent-soft border-accent-border text-accent'
+                  : 'bg-surface-2/60 border-transparent text-text-muted hover:text-text hover:bg-surface-2'
               }`}
             >
-              <div
-                className={`p-1.5 rounded-lg shrink-0 ${
-                  isSelected
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                    : 'bg-slate-900 border border-slate-800 text-slate-400'
-                }`}
-              >
-                {m.icon}
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold text-xs text-slate-100 truncate">{m.label}</div>
-                <div className="text-[10px] text-slate-400 truncate">{m.desc}</div>
-              </div>
+              <span className="shrink-0">{m.icon}</span>
+              <span className="min-w-0">
+                <span className={`block font-medium text-xs truncate ${isSelected ? 'text-accent' : 'text-text'}`}>
+                  {m.label}
+                </span>
+                <span className="block text-[11px] text-text-muted truncate">{m.desc}</span>
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* 2. Sub-Band Frequency Span Zoom */}
-      <div className="bg-slate-950 rounded-xl p-3 border border-slate-800 flex flex-col gap-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ZoomIn className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="text-xs font-bold text-slate-200">
-              Frequency Span Zoom:
-            </span>
-            <span className="text-xs font-mono tabular-nums text-cyan-300">
+      {/* 2. Sub-Band Frequency Span Zoom (Flat divider, no nested box) */}
+      <div className="pt-4 border-t border-border flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-medium text-text">Frequency Span</span>
+            <span aria-hidden="true" className="text-text-muted">·</span>
+            <span className="font-mono tabular-nums text-accent font-medium">
               {settings.minFreqHz} Hz –{' '}
               {settings.maxFreqHz >= 1000
                 ? `${(settings.maxFreqHz / 1000).toFixed(1)} kHz`
@@ -159,28 +154,26 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div
+            role="group"
+            aria-label="Frequency span presets"
+            className="flex items-center gap-1 flex-wrap bg-surface-2 p-1 rounded-xl border border-border"
+          >
             {zoomPresets.map((zp) => {
               const active = settings.zoomPreset === zp.id;
               return (
                 <button
                   key={zp.id}
+                  type="button"
                   onClick={() => handleZoomSelect(zp)}
                   id={`btn-zoom-${zp.id}`}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap active:scale-[0.97] ${
                     active
-                      ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
-                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
+                      ? 'bg-accent text-accent-fg shadow-xs'
+                      : 'text-text-muted hover:text-text'
                   }`}
                 >
-                  {zp.label}{' '}
-                  <span
-                    className={`text-[10px] font-mono ${
-                      active ? 'text-slate-900' : 'text-slate-400'
-                    }`}
-                  >
-                    ({zp.rangeLabel})
-                  </span>
+                  {zp.label}
                 </button>
               );
             })}
@@ -188,11 +181,11 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
         </div>
 
         {settings.zoomPreset === 'custom' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
-            <div className="flex flex-col gap-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <label className="flex flex-col gap-1.5">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Low Cutoff (Min Hz)</span>
-                <span className="font-mono tabular-nums text-cyan-300 font-bold">
+                <span className="text-text-muted font-medium">Low Cutoff</span>
+                <span className="font-mono tabular-nums text-text font-medium">
                   {settings.minFreqHz} Hz
                 </span>
               </div>
@@ -203,16 +196,16 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
                 step={10}
                 value={settings.minFreqHz}
                 onChange={(e) =>
-                  updateSettings({ zoomPreset: 'custom', minFreqHz: parseInt(e.target.value) })
+                  updateSettings({ zoomPreset: 'custom', minFreqHz: parseInt(e.target.value, 10) })
                 }
-                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                className="w-full h-1.5 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent"
               />
-            </div>
+            </label>
 
-            <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1.5">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400">High Cutoff (Max Hz)</span>
-                <span className="font-mono tabular-nums text-cyan-300 font-bold">
+                <span className="text-text-muted font-medium">High Cutoff</span>
+                <span className="font-mono tabular-nums text-text font-medium">
                   {settings.maxFreqHz} Hz
                 </span>
               </div>
@@ -223,21 +216,21 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
                 step={50}
                 value={settings.maxFreqHz}
                 onChange={(e) =>
-                  updateSettings({ zoomPreset: 'custom', maxFreqHz: parseInt(e.target.value) })
+                  updateSettings({ zoomPreset: 'custom', maxFreqHz: parseInt(e.target.value, 10) })
                 }
-                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                className="w-full h-1.5 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent"
               />
-            </div>
+            </label>
           </div>
         )}
       </div>
 
-      {/* 3. Direct Calibration Bar: Floor dB, Ceiling dB, Smoothing, Gain, FFT */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-        <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800 flex flex-col gap-1">
+      {/* 3. Direct Calibration Controls */}
+      <div className="pt-4 border-t border-border grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <label className="flex flex-col gap-2">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Floor</span>
-            <span className="font-mono tabular-nums text-amber-400 font-bold">
+            <span className="text-text-muted font-medium">Floor</span>
+            <span className="font-mono tabular-nums text-text font-medium">
               {settings.minDecibels} dB
             </span>
           </div>
@@ -247,15 +240,15 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
             max={Math.min(-40, settings.maxDecibels - 15)}
             step={2}
             value={settings.minDecibels}
-            onChange={(e) => updateSettings({ minDecibels: parseInt(e.target.value) })}
-            className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+            onChange={(e) => updateSettings({ minDecibels: parseInt(e.target.value, 10) })}
+            className="w-full h-1.5 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent"
           />
-        </div>
+        </label>
 
-        <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800 flex flex-col gap-1">
+        <label className="flex flex-col gap-2">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Ceiling</span>
-            <span className="font-mono tabular-nums text-emerald-400 font-bold">
+            <span className="text-text-muted font-medium">Ceiling</span>
+            <span className="font-mono tabular-nums text-text font-medium">
               {settings.maxDecibels} dB
             </span>
           </div>
@@ -265,15 +258,15 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
             max={0}
             step={2}
             value={settings.maxDecibels}
-            onChange={(e) => updateSettings({ maxDecibels: parseInt(e.target.value) })}
-            className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-400"
+            onChange={(e) => updateSettings({ maxDecibels: parseInt(e.target.value, 10) })}
+            className="w-full h-1.5 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent"
           />
-        </div>
+        </label>
 
-        <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800 flex flex-col gap-1">
+        <label className="flex flex-col gap-2">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Smoothing</span>
-            <span className="font-mono tabular-nums text-cyan-400 font-bold">
+            <span className="text-text-muted font-medium">Smoothing</span>
+            <span className="font-mono tabular-nums text-text font-medium">
               {settings.smoothing.toFixed(2)}
             </span>
           </div>
@@ -284,14 +277,14 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
             step={0.01}
             value={settings.smoothing}
             onChange={(e) => updateSettings({ smoothing: parseFloat(e.target.value) })}
-            className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+            className="w-full h-1.5 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent"
           />
-        </div>
+        </label>
 
-        <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800 flex flex-col gap-1">
+        <label className="flex flex-col gap-2">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Gain</span>
-            <span className="font-mono tabular-nums text-cyan-400 font-bold">
+            <span className="text-text-muted font-medium">Visual Gain</span>
+            <span className="font-mono tabular-nums text-text font-medium">
               {settings.sensitivity.toFixed(1)}x
             </span>
           </div>
@@ -302,31 +295,30 @@ export const VisualizerControls: React.FC<VisualizerControlsProps> = ({
             step={0.1}
             value={settings.sensitivity}
             onChange={(e) => updateSettings({ sensitivity: parseFloat(e.target.value) })}
-            className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+            className="w-full h-1.5 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent"
           />
-        </div>
+        </label>
 
-        <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800 flex flex-col gap-1 col-span-2 sm:col-span-1">
+        <label className="flex flex-col gap-1.5 col-span-2 sm:col-span-1">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">FFT Size</span>
-            <span className="font-mono tabular-nums text-cyan-400 font-bold">
+            <span className="text-text-muted font-medium">FFT Size</span>
+            <span className="font-mono tabular-nums text-text font-medium">
               {settings.fftSize}
             </span>
           </div>
           <select
             value={settings.fftSize}
-            onChange={(e) => updateSettings({ fftSize: parseInt(e.target.value) })}
-            id="select-fft-size"
-            className="bg-slate-900 border border-slate-700 text-xs text-slate-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-cyan-500 cursor-pointer"
+            onChange={(e) => updateSettings({ fftSize: parseInt(e.target.value, 10) })}
+            className="h-10 bg-surface-2 border border-border text-xs text-text rounded-lg px-2.5 cursor-pointer"
           >
             {fftSizes.map((size) => (
               <option key={size} value={size}>
-                {size} ({size / 2} Bins)
+                {size} ({size / 2} bins)
               </option>
             ))}
           </select>
-        </div>
+        </label>
       </div>
-    </div>
+    </section>
   );
 };

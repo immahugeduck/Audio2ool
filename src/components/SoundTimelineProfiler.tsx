@@ -1,17 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  History, 
-  Play, 
-  Square, 
-  Volume2, 
-  Clock, 
-  TrendingUp, 
-  Compass, 
-  Trash2, 
-  Radio, 
+import {
+  History,
+  Play,
+  Square,
+  Volume2,
+  Clock,
+  TrendingUp,
+  Compass,
+  Trash2,
   Zap,
   Info,
-  Sparkles
 } from 'lucide-react';
 import { AudioMetrics } from '../types';
 
@@ -36,65 +34,24 @@ interface SampledPoint {
 export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
   metrics,
   isListening,
-  getFrequencyData,
 }) => {
-  // Session Configuration State
-  const [targetDuration, setTargetDuration] = useState<number>(0); // 0 means manual stop
-  const [sampleInterval, setSampleInterval] = useState<number>(500); // ms
+  const [targetDuration, setTargetDuration] = useState<number>(0);
+  const [sampleInterval, setSampleInterval] = useState<number>(500);
   const [isProfiling, setIsProfiling] = useState<boolean>(false);
   const [profileHistory, setProfileHistory] = useState<SampledPoint[]>([]);
   const [activeTab, setActiveTab] = useState<'timeline' | 'waterfall' | 'comparison'>('timeline');
 
-  // Real-time tracking refs & states
   const [elapsedTime, setElapsedTime] = useState<number>(0);
   const startTimeRef = useRef<number>(0);
-  const intervalIdRef = useRef<any>(null);
-  const timerIdRef = useRef<any>(null);
+  const intervalIdRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const metricsRef = useRef<AudioMetrics>(metrics);
 
-  // Hover/inspect state on the interactive SVG timeline
   const [hoveredPoint, setHoveredPoint] = useState<SampledPoint | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  // Start / Stop profiling handlers
-  const startProfiling = () => {
-    setProfileHistory([]);
-    setElapsedTime(0);
-    setHoveredPoint(null);
-    setHoveredIndex(null);
-    setIsProfiling(true);
-    startTimeRef.current = performance.now();
-
-    // Setup periodic sampling interval
-    const intervalId = setInterval(() => {
-      const elapsed = (performance.now() - startTimeRef.current) / 1000;
-      setElapsedTime(elapsed);
-
-      // Create a sampled data point
-      const now = new Date();
-      const timestampStr = now.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.' + String(now.getMilliseconds()).padStart(3, '0');
-
-      const point: SampledPoint = {
-        elapsedTimeSec: Number(elapsed.toFixed(2)),
-        rmsDb: metrics.rmsDb,
-        peakFrequencyHz: metrics.peakFrequencyHz,
-        peakNoteName: metrics.peakNoteName,
-        subBass: metrics.subBass,
-        bass: metrics.bass,
-        mid: metrics.mid,
-        treble: metrics.treble,
-        timestamp: timestampStr,
-      };
-
-      setProfileHistory((prev) => [...prev, point]);
-
-      // If a target duration is set and reached, stop profiling
-      if (targetDuration > 0 && elapsed >= targetDuration) {
-        stopProfiling();
-      }
-    }, sampleInterval);
-
-    intervalIdRef.current = intervalId;
-  };
+  useEffect(() => {
+    metricsRef.current = metrics;
+  }, [metrics]);
 
   const stopProfiling = () => {
     setIsProfiling(false);
@@ -104,36 +61,73 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
     }
   };
 
-  // Clean up on unmount
+  const startProfiling = () => {
+    stopProfiling();
+    setProfileHistory([]);
+    setElapsedTime(0);
+    setHoveredPoint(null);
+    setHoveredIndex(null);
+    setIsProfiling(true);
+    startTimeRef.current = performance.now();
+
+    intervalIdRef.current = setInterval(() => {
+      const elapsed = (performance.now() - startTimeRef.current) / 1000;
+      setElapsedTime(elapsed);
+
+      const m = metricsRef.current;
+      const now = new Date();
+      const timestampStr =
+        now.toLocaleTimeString([], {
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }) +
+        '.' +
+        String(now.getMilliseconds()).padStart(3, '0');
+
+      const point: SampledPoint = {
+        elapsedTimeSec: Number(elapsed.toFixed(2)),
+        rmsDb: m.rmsDb,
+        peakFrequencyHz: m.peakFrequencyHz,
+        peakNoteName: m.peakNoteName,
+        subBass: m.subBass,
+        bass: m.bass,
+        mid: m.mid,
+        treble: m.treble,
+        timestamp: timestampStr,
+      };
+
+      setProfileHistory((prev) => [...prev, point]);
+
+      if (targetDuration > 0 && elapsed >= targetDuration) {
+        stopProfiling();
+      }
+    }, sampleInterval);
+  };
+
   useEffect(() => {
     return () => {
       if (intervalIdRef.current) clearInterval(intervalIdRef.current);
     };
   }, []);
 
-  // Compute summary stats
   const getProfileSummary = () => {
     if (profileHistory.length === 0) return null;
 
     const startPoint = profileHistory[0];
     const endPoint = profileHistory[profileHistory.length - 1];
-    const midPointIndex = Math.floor(profileHistory.length / 2);
-    const midPoint = profileHistory[midPointIndex];
+    const midPoint = profileHistory[Math.floor(profileHistory.length / 2)];
 
-    const allRms = profileHistory.map(p => p.rmsDb);
+    const allRms = profileHistory.map((p) => p.rmsDb);
     const minRms = Math.min(...allRms);
     const maxRms = Math.max(...allRms);
     const avgRms = Number((allRms.reduce((a, b) => a + b, 0) / allRms.length).toFixed(1));
+    const loudestPoint = profileHistory[allRms.indexOf(maxRms)];
 
-    // Loudest moment index and point
-    const loudestIndex = allRms.indexOf(maxRms);
-    const loudestPoint = profileHistory[loudestIndex];
-
-    // Peak frequency shift
     const freqShiftHz = endPoint.peakFrequencyHz - startPoint.peakFrequencyHz;
     const dbShift = Number((endPoint.rmsDb - startPoint.rmsDb).toFixed(1));
 
-    // Calculate dominant band at start vs end
     const getDominantBandName = (pt: SampledPoint) => {
       const bands = [
         { name: 'Sub-Bass', val: pt.subBass },
@@ -148,27 +142,22 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
     const startDominantBand = getDominantBandName(startPoint);
     const endDominantBand = getDominantBandName(endPoint);
 
-    // Dynamic description of the sound profile's evolution
     let soundBehavior = 'Constant / Balanced';
     const rmsVariance = maxRms - minRms;
     const absFreqShift = Math.abs(freqShiftHz);
 
     if (rmsVariance > 12) {
       if (endPoint.rmsDb < startPoint.rmsDb - 10) {
-        soundBehavior = 'Gradually Decaying Envelope';
+        soundBehavior = 'Decaying Envelope';
       } else if (endPoint.rmsDb > startPoint.rmsDb + 10) {
-        soundBehavior = 'Rising / Crescendo Envelope';
+        soundBehavior = 'Rising Envelope';
       } else {
-        soundBehavior = 'Highly Volatile / Pulsing';
+        soundBehavior = 'Dynamic / Pulsing';
       }
     } else if (absFreqShift > 150) {
-      if (freqShiftHz > 0) {
-        soundBehavior = 'Pitch Sweeping Upward';
-      } else {
-        soundBehavior = 'Pitch Sweeping Downward';
-      }
+      soundBehavior = freqShiftHz > 0 ? 'Upward Pitch Sweep' : 'Downward Pitch Sweep';
     } else if (rmsVariance < 4 && absFreqShift < 20) {
-      soundBehavior = 'Highly Stable Steady-State';
+      soundBehavior = 'Stable Steady-State';
     }
 
     return {
@@ -189,45 +178,39 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
 
   const summary = getProfileSummary();
 
-  // Helper to draw custom responsive SVG charts
   const renderLineChart = () => {
     if (profileHistory.length < 2) {
       return (
-        <div className="flex flex-col items-center justify-center h-56 text-slate-500 text-xs text-center">
-          <History className="w-8 h-8 text-slate-600 mb-2 animate-pulse" />
-          <span>Need at least 2 sampled points to render timeline.</span>
-          <span className="text-[10px] text-slate-600 mt-1">Start recording and wait a moment...</span>
+        <div className="flex flex-col items-center justify-center h-52 text-text-muted text-xs text-center gap-1">
+          <History className="w-6 h-6 stroke-[1.5] mb-1" />
+          <span>Collecting at least 2 sample points to draw the timeline...</span>
         </div>
       );
     }
 
-    const paddingX = 40;
-    const paddingY = 25;
+    const paddingX = 44;
+    const paddingY = 24;
     const chartWidth = 600;
     const chartHeight = 220;
-
-    // RMS range in dB (-100 to 0)
     const minDb = -90;
     const maxDb = 0;
     const dbRange = maxDb - minDb;
+    const maxFreqPlot = Math.max(1000, ...profileHistory.map((p) => p.peakFrequencyHz)) * 1.1;
 
-    // Freq range: map logarithmic or linear (use linear 0 - 5000Hz for clear visualization of peak)
-    const maxFreqPlot = Math.max(1000, ...profileHistory.map(p => p.peakFrequencyHz)) * 1.1;
-
-    // Generate path coordinate strings
     const rmsPoints: { x: number; y: number; pt: SampledPoint; idx: number }[] = [];
     const freqPoints: { x: number; y: number; pt: SampledPoint; idx: number }[] = [];
 
     profileHistory.forEach((pt, idx) => {
       const x = paddingX + (idx / (profileHistory.length - 1)) * (chartWidth - paddingX * 2);
-      
-      // Map dB to Y coordinate
       const rmsClamped = Math.max(minDb, Math.min(maxDb, pt.rmsDb));
-      const rmsY = chartHeight - paddingY - ((rmsClamped - minDb) / dbRange) * (chartHeight - paddingY * 2);
+      const rmsY =
+        chartHeight - paddingY - ((rmsClamped - minDb) / dbRange) * (chartHeight - paddingY * 2);
       rmsPoints.push({ x, y: rmsY, pt, idx });
 
-      // Map Freq to Y coordinate
-      const freqY = chartHeight - paddingY - (pt.peakFrequencyHz / maxFreqPlot) * (chartHeight - paddingY * 2);
+      const freqY =
+        chartHeight -
+        paddingY -
+        (pt.peakFrequencyHz / maxFreqPlot) * (chartHeight - paddingY * 2);
       freqPoints.push({ x, y: freqY, pt, idx });
     });
 
@@ -245,18 +228,14 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
 
     const rmsPath = createPath(rmsPoints);
     const freqPath = createPath(freqPoints);
+    const fillPath =
+      profileHistory.length > 0
+        ? `${rmsPath} L ${rmsPoints[rmsPoints.length - 1].x} ${chartHeight - paddingY} L ${rmsPoints[0].x} ${chartHeight - paddingY} Z`
+        : '';
 
-    // Create shading below the RMS volume line
-    const fillPath = profileHistory.length > 0 
-      ? `${rmsPath} L ${rmsPoints[rmsPoints.length - 1].x} ${chartHeight - paddingY} L ${rmsPoints[0].x} ${chartHeight - paddingY} Z`
-      : '';
-
-    // Handle mouse move to capture hover position
     const handleMouseMove = (e: React.MouseEvent<SVGSVGElement, MouseEvent>) => {
       const rect = e.currentTarget.getBoundingClientRect();
       const mouseX = ((e.clientX - rect.left) / rect.width) * chartWidth;
-      
-      // Find closest index
       let closestIdx = 0;
       let minDistance = Infinity;
 
@@ -274,123 +253,164 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
       }
     };
 
-    const handleMouseLeave = () => {
-      setHoveredPoint(null);
-      setHoveredIndex(null);
-    };
-
     return (
-      <div className="relative">
-        {/* Legends */}
-        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 mb-2 px-1">
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between text-xs text-text-muted px-0.5 flex-wrap gap-2">
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-emerald-400 inline-block" />
+              <span className="w-3 h-0.5 bg-success inline-block" />
               Volume (RMS dB)
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-cyan-400 border-dashed border-cyan-400 inline-block" style={{ borderStyle: 'dashed' }} />
+              <span
+                className="w-3 h-0.5 border-t-2 border-dashed border-accent inline-block"
+              />
               Dominant Pitch (Hz)
             </span>
           </div>
-          <span className="text-[10px] text-slate-500">Hover graph to inspect values</span>
+          <span className="text-[11px]">Hover graph to inspect samples</span>
         </div>
 
-        {/* Dynamic Hover Tooltip inside SVG parent to remain robust */}
-        <div className="overflow-x-auto overflow-y-hidden bg-slate-950/60 rounded-xl border border-slate-800/40 p-1">
-          <svg 
-            viewBox={`0 0 ${chartWidth} ${chartHeight}`} 
-            className="w-full h-auto min-w-[550px]"
+        <div className="overflow-x-auto bg-surface-2/60 rounded-xl border border-border p-1.5">
+          <svg
+            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+            className="w-full h-auto min-w-[500px] cursor-crosshair"
             onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
+            onMouseLeave={() => {
+              setHoveredPoint(null);
+              setHoveredIndex(null);
+            }}
           >
-            {/* Grid Lines */}
-            <line x1={paddingX} y1={paddingY} x2={chartWidth - paddingX} y2={paddingY} stroke="#1e293b" strokeWidth={1} strokeDasharray="3 3" />
-            <line x1={paddingX} y1={chartHeight / 2} x2={chartWidth - paddingX} y2={chartHeight / 2} stroke="#1e293b" strokeWidth={1} strokeDasharray="3 3" />
-            <line x1={paddingX} y1={chartHeight - paddingY} x2={chartWidth - paddingX} y2={chartHeight - paddingY} stroke="#334155" strokeWidth={1} />
+            <line
+              x1={paddingX}
+              y1={paddingY}
+              x2={chartWidth - paddingX}
+              y2={paddingY}
+              stroke="var(--border-strong)"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+            <line
+              x1={paddingX}
+              y1={chartHeight / 2}
+              x2={chartWidth - paddingX}
+              y2={chartHeight / 2}
+              stroke="var(--border-strong)"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+            <line
+              x1={paddingX}
+              y1={chartHeight - paddingY}
+              x2={chartWidth - paddingX}
+              y2={chartHeight - paddingY}
+              stroke="var(--border-strong)"
+              strokeWidth={1}
+            />
 
-            {/* Vertical Time markers */}
-            <line x1={paddingX} y1={paddingY} x2={paddingX} y2={chartHeight - paddingY} stroke="#1e293b" />
-            <line x1={chartWidth - paddingX} y1={paddingY} x2={chartWidth - paddingX} y2={chartHeight - paddingY} stroke="#1e293b" />
+            <text x={paddingX - 8} y={paddingY + 4} fill="var(--text-muted)" fontSize={9} textAnchor="end">
+              0 dB
+            </text>
+            <text x={paddingX - 8} y={chartHeight / 2 + 3} fill="var(--text-muted)" fontSize={9} textAnchor="end">
+              -45 dB
+            </text>
+            <text x={paddingX - 8} y={chartHeight - paddingY + 3} fill="var(--text-muted)" fontSize={9} textAnchor="end">
+              -90 dB
+            </text>
 
-            {/* Y Axis Labels (Left: dB) */}
-            <text x={paddingX - 8} y={paddingY + 4} fill="#64748b" fontSize={9} textAnchor="end">0 dB</text>
-            <text x={paddingX - 8} y={chartHeight / 2 + 3} fill="#64748b" fontSize={9} textAnchor="end">-45 dB</text>
-            <text x={paddingX - 8} y={chartHeight - paddingY + 3} fill="#64748b" fontSize={9} textAnchor="end">-90 dB</text>
+            <text x={chartWidth - paddingX + 8} y={paddingY + 4} fill="var(--accent)" fontSize={9} textAnchor="start">
+              {Math.round(maxFreqPlot)} Hz
+            </text>
+            <text x={chartWidth - paddingX + 8} y={chartHeight / 2 + 3} fill="var(--accent)" fontSize={9} textAnchor="start">
+              {Math.round(maxFreqPlot / 2)} Hz
+            </text>
+            <text x={chartWidth - paddingX + 8} y={chartHeight - paddingY + 3} fill="var(--accent)" fontSize={9} textAnchor="start">
+              0 Hz
+            </text>
 
-            {/* Y Axis Labels (Right: Hz) */}
-            <text x={chartWidth - paddingX + 8} y={paddingY + 4} fill="#0ea5e9" fontSize={9} textAnchor="start">{Math.round(maxFreqPlot)}Hz</text>
-            <text x={chartWidth - paddingX + 8} y={chartHeight / 2 + 3} fill="#0ea5e9" fontSize={9} textAnchor="start">{Math.round(maxFreqPlot / 2)}Hz</text>
-            <text x={chartWidth - paddingX + 8} y={chartHeight - paddingY + 3} fill="#0ea5e9" fontSize={9} textAnchor="start">0Hz</text>
+            <path d={fillPath} fill="url(#spectraVolumeGrad)" opacity={0.18} />
+            <path d={rmsPath} fill="none" stroke="var(--success)" strokeWidth={2} />
+            <path d={freqPath} fill="none" stroke="var(--accent)" strokeWidth={1.75} strokeDasharray="3 3" />
 
-            {/* Volume Shading */}
-            <path d={fillPath} fill="url(#volumeGrad)" opacity={0.15} />
-
-            {/* Volume Line */}
-            <path d={rmsPath} fill="none" stroke="#10b981" strokeWidth={2} />
-
-            {/* Frequency Line */}
-            <path d={freqPath} fill="none" stroke="#06b6d4" strokeWidth={1.5} strokeDasharray="3 3" />
-
-            {/* Highlighted hover line */}
             {hoveredIndex !== null && rmsPoints[hoveredIndex] && (
               <g>
-                <line 
-                  x1={rmsPoints[hoveredIndex].x} 
-                  y1={paddingY} 
-                  x2={rmsPoints[hoveredIndex].x} 
-                  y2={chartHeight - paddingY} 
-                  stroke="#38bdf8" 
-                  strokeWidth={1} 
-                  opacity={0.6}
+                <line
+                  x1={rmsPoints[hoveredIndex].x}
+                  y1={paddingY}
+                  x2={rmsPoints[hoveredIndex].x}
+                  y2={chartHeight - paddingY}
+                  stroke="var(--accent)"
+                  strokeWidth={1}
+                  opacity={0.65}
                 />
-                <circle cx={rmsPoints[hoveredIndex].x} cy={rmsPoints[hoveredIndex].y} r={4.5} fill="#10b981" stroke="#ffffff" strokeWidth={1.5} />
-                <circle cx={freqPoints[hoveredIndex].x} cy={freqPoints[hoveredIndex].y} r={4.5} fill="#06b6d4" stroke="#ffffff" strokeWidth={1.5} />
+                <circle
+                  cx={rmsPoints[hoveredIndex].x}
+                  cy={rmsPoints[hoveredIndex].y}
+                  r={4.5}
+                  fill="var(--success)"
+                  stroke="var(--surface)"
+                  strokeWidth={1.5}
+                />
+                <circle
+                  cx={freqPoints[hoveredIndex].x}
+                  cy={freqPoints[hoveredIndex].y}
+                  r={4.5}
+                  fill="var(--accent)"
+                  stroke="var(--surface)"
+                  strokeWidth={1.5}
+                />
               </g>
             )}
 
-            {/* Time labels on X Axis */}
-            <text x={paddingX} y={chartHeight - 8} fill="#475569" fontSize={8} textAnchor="middle">0.0s (Start)</text>
-            <text x={chartWidth / 2} y={chartHeight - 8} fill="#475569" fontSize={8} textAnchor="middle">
-              {((profileHistory[profileHistory.length - 1].elapsedTimeSec) / 2).toFixed(1)}s
+            <text x={paddingX} y={chartHeight - 6} fill="var(--text-muted)" fontSize={9} textAnchor="middle">
+              0.0s
             </text>
-            <text x={chartWidth - paddingX} y={chartHeight - 8} fill="#475569" fontSize={8} textAnchor="middle">
-              {profileHistory[profileHistory.length - 1].elapsedTimeSec.toFixed(1)}s (End)
+            <text x={chartWidth / 2} y={chartHeight - 6} fill="var(--text-muted)" fontSize={9} textAnchor="middle">
+              {(profileHistory[profileHistory.length - 1].elapsedTimeSec / 2).toFixed(1)}s
+            </text>
+            <text x={chartWidth - paddingX} y={chartHeight - 6} fill="var(--text-muted)" fontSize={9} textAnchor="middle">
+              {profileHistory[profileHistory.length - 1].elapsedTimeSec.toFixed(1)}s
             </text>
 
             <defs>
-              <linearGradient id="volumeGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#10b981" />
-                <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+              <linearGradient id="spectraVolumeGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--success)" />
+                <stop offset="100%" stopColor="var(--success)" stopOpacity="0" />
               </linearGradient>
             </defs>
           </svg>
         </div>
 
-        {/* Hover inspector values block */}
-        <div className="mt-3 bg-slate-950 p-3 rounded-xl border border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+        {/* Hover Inspector */}
+        <div className="bg-surface-2/60 px-3.5 py-2.5 rounded-xl border border-border flex flex-wrap items-center justify-between gap-3 text-xs">
           {hoveredPoint ? (
             <>
-              <div className="flex items-center gap-1 text-slate-400">
-                <Clock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                Time: <span className="font-mono text-white font-bold">{hoveredPoint.elapsedTimeSec}s</span>
+              <div className="flex items-center gap-1.5 text-text-muted">
+                <Clock className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span className="font-mono tabular-nums text-text font-medium">
+                  {hoveredPoint.elapsedTimeSec}s
+                </span>
               </div>
-              <div className="flex items-center gap-1 text-slate-400">
-                <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                Volume: <span className="font-mono text-emerald-300 font-bold">{hoveredPoint.rmsDb} dB</span>
+              <div className="flex items-center gap-1.5 text-text-muted">
+                <Volume2 className="w-3.5 h-3.5 text-success shrink-0" />
+                <span className="font-mono tabular-nums text-success font-medium">
+                  {hoveredPoint.rmsDb} dB
+                </span>
               </div>
-              <div className="flex items-center gap-1 text-slate-400">
-                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Peak Pitch: <span className="font-mono text-amber-300 font-bold">{Math.round(hoveredPoint.peakFrequencyHz)} Hz ({hoveredPoint.peakNoteName})</span>
+              <div className="flex items-center gap-1.5 text-text-muted">
+                <Zap className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span className="font-mono tabular-nums text-accent font-medium">
+                  {Math.round(hoveredPoint.peakFrequencyHz)} Hz ({hoveredPoint.peakNoteName})
+                </span>
               </div>
-              <div className="flex items-center gap-2 bg-slate-900 px-2 py-0.5 rounded text-[10px] text-slate-400">
-                <span>Bands: B:{hoveredPoint.bass}% | M:{hoveredPoint.mid}% | T:{hoveredPoint.treble}%</span>
-              </div>
+              <span className="font-mono tabular-nums text-[11px] text-text-muted">
+                B {hoveredPoint.bass}% · M {hoveredPoint.mid}% · T {hoveredPoint.treble}%
+              </span>
             </>
           ) : (
-            <div className="text-slate-500 italic mx-auto text-[11px] flex items-center gap-1.5 py-0.5">
-              <Info className="w-3.5 h-3.5 text-slate-600" />
-              Hover your cursor over the chart points above to inspect discrete real-time sound values.
+            <div className="text-text-muted mx-auto text-xs flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 shrink-0" />
+              <span>Hover over the timeline graph to inspect individual samples.</span>
             </div>
           )}
         </div>
@@ -398,52 +418,50 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
     );
   };
 
-  // Waterfall/Rolling Heatmap view of bands
   const renderWaterfallChart = () => {
     if (profileHistory.length < 2) {
       return (
-        <div className="flex flex-col items-center justify-center h-56 text-slate-500 text-xs text-center">
-          <History className="w-8 h-8 text-slate-600 mb-2 animate-pulse" />
-          <span>Waterfall heatmap requires active session points.</span>
+        <div className="flex flex-col items-center justify-center h-52 text-text-muted text-xs text-center">
+          <History className="w-6 h-6 stroke-[1.5] mb-1.5" />
+          <span>Band heatmap populates once profiling begins.</span>
         </div>
       );
     }
 
-    // Capture standard slice of history for drawing
-    const list = [...profileHistory].reverse().slice(0, 24); // Show last 24 records
+    const list = [...profileHistory].reverse().slice(0, 24);
 
     return (
       <div className="flex flex-col gap-3">
-        <div className="flex justify-between items-center text-[10px] text-slate-400 font-semibold px-1">
-          <span>MOST RECENT ➔</span>
-          <span>OLDER SAMPLES ➔</span>
+        <div className="flex justify-between items-center text-[11px] text-text-muted px-0.5">
+          <span>Most Recent</span>
+          <span>Older Samples</span>
         </div>
 
-        <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80 flex flex-col gap-2 overflow-x-auto">
-          {['subBass', 'bass', 'mid', 'treble'].map((bandName) => {
-            const label = bandName === 'subBass' ? 'Sub-Bass' : bandName === 'bass' ? 'Bass' : bandName === 'mid' ? 'Midrange' : 'Treble';
-            const colorClass = bandName === 'subBass' ? 'bg-fuchsia-500' : bandName === 'bass' ? 'bg-blue-500' : bandName === 'mid' ? 'bg-emerald-500' : 'bg-amber-500';
+        <div className="bg-surface-2/60 p-3.5 rounded-xl border border-border flex flex-col gap-2 overflow-x-auto">
+          {(['subBass', 'bass', 'mid', 'treble'] as const).map((bandName) => {
+            const label =
+              bandName === 'subBass'
+                ? 'Sub-Bass'
+                : bandName === 'bass'
+                ? 'Bass'
+                : bandName === 'mid'
+                ? 'Midrange'
+                : 'Treble';
 
             return (
               <div key={bandName} className="flex items-center gap-3">
-                <span className="text-[11px] font-bold text-slate-400 w-16 shrink-0">{label}</span>
+                <span className="text-xs font-medium text-text-muted w-16 shrink-0">{label}</span>
                 <div className="flex-1 flex gap-1 min-h-[22px]">
                   {list.map((pt, i) => {
-                    const val = pt[bandName as 'subBass' | 'bass' | 'mid' | 'treble'] || 0;
-                    // Compute opacity directly based on energy value
-                    const opacity = Math.max(0.08, val / 100);
+                    const val = pt[bandName] || 0;
+                    const opacity = Math.max(0.1, val / 100);
                     return (
-                      <div 
-                        key={i} 
-                        className={`flex-1 rounded-sm relative group min-w-[12px] h-[22px] transition-all hover:scale-y-110 cursor-help ${colorClass}`}
+                      <div
+                        key={i}
+                        className="flex-1 rounded-sm min-w-[10px] h-[22px] bg-accent transition-opacity"
                         style={{ opacity }}
-                        title={`${pt.elapsedTimeSec}s: ${val}%`}
-                      >
-                        {/* Tiny hover tip */}
-                        <span className="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 bg-slate-900 border border-slate-700 text-[9px] px-1 py-0.5 rounded text-white z-10 whitespace-nowrap mb-1 font-mono">
-                          {val}%
-                        </span>
-                      </div>
+                        title={`${pt.elapsedTimeSec}s · ${label}: ${val}%`}
+                      />
                     );
                   })}
                 </div>
@@ -451,369 +469,273 @@ export const SoundTimelineProfiler: React.FC<SoundTimelineProfilerProps> = ({
             );
           })}
         </div>
-        <div className="text-[10px] text-slate-500 text-center italic flex items-center justify-center gap-1">
-          <Sparkles className="w-3 h-3 text-cyan-500" />
-          Brighter colored blocks represent higher frequency band energy percentages.
-        </div>
       </div>
     );
   };
 
-  // Compare Start vs Mid vs End spectrum envelopes
   const renderComparisonChart = () => {
     if (!summary) {
       return (
-        <div className="flex flex-col items-center justify-center h-56 text-slate-500 text-xs text-center">
-          <History className="w-8 h-8 text-slate-600 mb-2 animate-pulse" />
-          <span>Acoustic signatures comparison becomes available once profile session starts.</span>
+        <div className="flex flex-col items-center justify-center h-52 text-text-muted text-xs text-center">
+          <History className="w-6 h-6 stroke-[1.5] mb-1.5" />
+          <span>Start profiling to compare Start, Mid, and End signatures.</span>
         </div>
       );
     }
 
-    const startPt = summary.startPoint;
-    const midPt = summary.midPoint || startPt;
-    const endPt = summary.endPoint;
-
     const stages = [
-      { label: 'Start State (0.0s)', point: startPt, color: 'text-cyan-400', border: 'border-cyan-500/30', bg: 'bg-cyan-500/5' },
-      { label: `Mid-Session (${midPt.elapsedTimeSec.toFixed(1)}s)`, point: midPt, color: 'text-amber-400', border: 'border-amber-500/30', bg: 'bg-amber-500/5' },
-      { label: `Ending State (${endPt.elapsedTimeSec.toFixed(1)}s)`, point: endPt, color: 'text-emerald-400', border: 'border-emerald-500/30', bg: 'bg-emerald-500/5' },
+      { label: 'Start (0.0s)', point: summary.startPoint },
+      { label: `Mid (${summary.midPoint.elapsedTimeSec.toFixed(1)}s)`, point: summary.midPoint },
+      { label: `End (${summary.endPoint.elapsedTimeSec.toFixed(1)}s)`, point: summary.endPoint },
     ];
 
     return (
       <div className="flex flex-col gap-4">
-        <h4 className="text-xs font-bold text-slate-200">
-          Spectral Envelope Contrast: Start vs. Mid vs. End
-        </h4>
-
-        {/* 3 stages cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {stages.map((stage, sIdx) => {
+          {stages.map((stage) => {
             const pt = stage.point;
             return (
-              <div key={sIdx} className={`border ${stage.border} ${stage.bg} p-3.5 rounded-xl flex flex-col justify-between gap-3`}>
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className={`text-[11px] font-bold ${stage.color} uppercase tracking-wider`}>{stage.label}</span>
-                  <span className="text-[10px] font-mono text-slate-400">{pt.timestamp}</span>
+              <div
+                key={stage.label}
+                className="bg-surface-2/60 border border-border p-3.5 rounded-xl flex flex-col gap-3"
+              >
+                <div className="flex items-center justify-between border-b border-border pb-2 text-xs">
+                  <span className="font-semibold text-accent">{stage.label}</span>
+                  <span className="font-mono tabular-nums text-[11px] text-text-muted">
+                    {pt.timestamp}
+                  </span>
                 </div>
 
                 <div className="flex flex-col gap-1 text-xs">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Intensity (RMS dB):</span>
-                    <span className="font-mono text-white font-bold">{pt.rmsDb} dB</span>
+                    <span className="text-text-muted">RMS Level</span>
+                    <span className="font-mono tabular-nums text-text font-medium">{pt.rmsDb} dB</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Dominant Pitch:</span>
-                    <span className="font-mono text-white font-bold">{Math.round(pt.peakFrequencyHz)} Hz</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Equivalent Note:</span>
-                    <span className="font-mono font-bold text-amber-300">{pt.peakNoteName}</span>
+                    <span className="text-text-muted">Peak Pitch</span>
+                    <span className="font-mono tabular-nums text-text font-medium">
+                      {Math.round(pt.peakFrequencyHz)} Hz ({pt.peakNoteName})
+                    </span>
                   </div>
                 </div>
 
-                {/* Energy bars */}
-                <div className="flex flex-col gap-1.5 border-t border-slate-800/50 pt-2 text-[10px]">
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-400">Bass Energy</span>
-                    <span className="font-mono font-semibold text-slate-300">{pt.bass}%</span>
-                  </div>
-                  <div className="w-full h-1 bg-slate-950 rounded overflow-hidden">
-                    <div className="h-full bg-blue-500 rounded" style={{ width: `${pt.bass}%` }} />
-                  </div>
-
-                  <div className="flex justify-between items-center mt-1">
-                    <span className="text-slate-400">Midrange Energy</span>
-                    <span className="font-mono font-semibold text-slate-300">{pt.mid}%</span>
-                  </div>
-                  <div className="w-full h-1 bg-slate-950 rounded overflow-hidden">
-                    <div className="h-full bg-emerald-500 rounded" style={{ width: `${pt.mid}%` }} />
-                  </div>
-
-                  <div className="flex justify-between items-center mt-1">
-                    <span className="text-slate-400">Treble Energy</span>
-                    <span className="font-mono font-semibold text-slate-300">{pt.treble}%</span>
-                  </div>
-                  <div className="w-full h-1 bg-slate-950 rounded overflow-hidden">
-                    <div className="h-full bg-rose-500 rounded" style={{ width: `${pt.treble}%` }} />
-                  </div>
+                <div className="flex flex-col gap-1.5 border-t border-border pt-2 text-[11px]">
+                  {[
+                    { name: 'Bass', val: pt.bass },
+                    { name: 'Mid', val: pt.mid },
+                    { name: 'Treble', val: pt.treble },
+                  ].map((b) => (
+                    <div key={b.name} className="flex items-center gap-2">
+                      <span className="text-text-muted w-11">{b.name}</span>
+                      <div className="flex-1 h-1.5 bg-bg rounded-full overflow-hidden">
+                        <div className="h-full bg-accent rounded-full" style={{ width: `${b.val}%` }} />
+                      </div>
+                      <span className="font-mono tabular-nums text-text w-8 text-right">{b.val}%</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             );
           })}
         </div>
 
-        {/* Drift calculations block */}
-        <div className="bg-slate-950 border border-slate-800/80 p-3 rounded-xl flex items-center justify-between text-xs flex-wrap gap-3">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="text-slate-300">
-              Drift Delta (Start ➔ End): 
-              <span className={`ml-2 font-bold font-mono ${summary.dbShift >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+        <div className="flex items-center justify-between gap-3 flex-wrap text-xs pt-2 border-t border-border">
+          <div className="flex items-center gap-2 text-text-muted">
+            <TrendingUp className="w-3.5 h-3.5 text-accent shrink-0" />
+            <span>
+              Drift Delta:{' '}
+              <strong className={`font-mono tabular-nums ${summary.dbShift >= 0 ? 'text-success' : 'text-danger'}`}>
                 {summary.dbShift >= 0 ? `+${summary.dbShift}` : summary.dbShift} dB
-              </span>
-              <span className="text-slate-500 mx-1">|</span>
-              <span className={`font-bold font-mono ${summary.freqShiftHz >= 0 ? 'text-cyan-400' : 'text-indigo-400'}`}>
-                {summary.freqShiftHz >= 0 ? `+${Math.round(summary.freqShiftHz)}` : Math.round(summary.freqShiftHz)} Hz shift
-              </span>
+              </strong>{' '}
+              ·{' '}
+              <strong className="font-mono tabular-nums text-accent">
+                {summary.freqShiftHz >= 0
+                  ? `+${Math.round(summary.freqShiftHz)}`
+                  : Math.round(summary.freqShiftHz)}{' '}
+                Hz
+              </strong>
             </span>
           </div>
-
-          <div className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800/50 text-[10px] text-slate-400 flex items-center gap-1">
-            <span>Overall Behavior:</span>
-            <span className="text-amber-300 font-bold">{summary.soundBehavior}</span>
-          </div>
+          <span className="text-text font-medium">{summary.soundBehavior}</span>
         </div>
       </div>
     );
   };
 
   return (
-    <div className="bg-slate-900/90 border border-slate-800/80 rounded-2xl p-5 shadow-xl backdrop-blur-md flex flex-col gap-4">
+    <section className="bg-surface border border-border rounded-2xl p-5 flex flex-col gap-5">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-gradient-to-tr from-cyan-500/20 to-indigo-500/20 border border-cyan-500/30 text-cyan-300">
-            <History className="w-5 h-5" />
+      <div className="flex items-start justify-between gap-3 border-b border-border pb-4 flex-wrap">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-accent-soft border border-accent-border text-accent flex items-center justify-center shrink-0">
+            <History className="w-4 h-4 stroke-[1.75]" />
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-white tracking-wide flex items-center gap-2">
-              Continuous Sound Timeline Profiler
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 border border-cyan-500/40 text-cyan-300">
-                TIME ANALYZER
-              </span>
-            </h3>
-            <p className="text-xs text-slate-400">
-              Record over a period of time to track frequency, pitch drift, and amplitude evolution
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-text">Sound Timeline Profiler</h3>
+            <p className="text-xs text-text-muted mt-0.5">
+              Log amplitude, dominant pitch drift, and band balance over time
             </p>
           </div>
         </div>
 
         {isProfiling && (
-          <div className="flex items-center gap-2 bg-rose-500/10 px-3 py-1 rounded-full border border-rose-500/20">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
-            </span>
-            <span className="text-xs font-bold text-rose-400 uppercase tracking-wider font-mono">
-              PROFILING: {elapsedTime.toFixed(1)}s
-            </span>
+          <div className="flex items-center gap-2 text-xs font-mono tabular-nums font-medium text-danger shrink-0">
+            <span className="w-2 h-2 rounded-full bg-danger" aria-hidden="true" />
+            <span>Logging {elapsedTime.toFixed(1)}s</span>
           </div>
         )}
       </div>
 
-      {/* Profiler Controls Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800/80">
-        {/* Dropdown 1: Target Duration */}
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-            <Clock className="w-3 h-3 text-slate-400" /> Profiling Duration
-          </label>
+      {/* Controls */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-text-muted">Duration</span>
           <select
             value={targetDuration}
             onChange={(e) => setTargetDuration(Number(e.target.value))}
             disabled={isProfiling}
-            className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-lg p-2 focus:outline-none focus:border-cyan-500 transition-all cursor-pointer disabled:opacity-50"
+            className="h-10 bg-surface-2 border border-border text-text text-xs rounded-xl px-3 cursor-pointer disabled:opacity-50"
           >
             <option value={0}>Free Run (Manual Stop)</option>
-            <option value={10}>10 Seconds Capture</option>
-            <option value={20}>20 Seconds Capture</option>
-            <option value={30}>30 Seconds Capture</option>
-            <option value={60}>60 Seconds Capture</option>
+            <option value={10}>10 Seconds</option>
+            <option value={20}>20 Seconds</option>
+            <option value={30}>30 Seconds</option>
+            <option value={60}>60 Seconds</option>
           </select>
-        </div>
+        </label>
 
-        {/* Dropdown 2: Sampling Frequency */}
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-            <Radio className="w-3 h-3 text-slate-400" /> Measurement Sample Rate
-          </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-text-muted">Sample Interval</span>
           <select
             value={sampleInterval}
             onChange={(e) => setSampleInterval(Number(e.target.value))}
             disabled={isProfiling}
-            className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-lg p-2 focus:outline-none focus:border-cyan-500 transition-all cursor-pointer disabled:opacity-50"
+            className="h-10 bg-surface-2 border border-border text-text text-xs rounded-xl px-3 cursor-pointer disabled:opacity-50"
           >
-            <option value={250}>Fast (4 Samples/sec)</option>
-            <option value={500}>Balanced (2 Samples/sec)</option>
-            <option value={1000}>Detailed (1 Sample/sec)</option>
-            <option value={2000}>Eco (1 Sample / 2s)</option>
+            <option value={250}>Fast (4/sec)</option>
+            <option value={500}>Balanced (2/sec)</option>
+            <option value={1000}>Detailed (1/sec)</option>
+            <option value={2000}>Eco (1/2s)</option>
           </select>
-        </div>
+        </label>
 
-        {/* Action Button */}
-        <div className="flex flex-col justify-end">
+        <div>
           {!isProfiling ? (
             <button
+              type="button"
               onClick={startProfiling}
               disabled={!isListening}
               id="btn-start-timeline-profiler"
-              className="w-full py-2 px-3 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 font-bold text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              title={isListening ? 'Start logging audio timeline' : 'Please play/synthesize audio or enable microphone first'}
+              className="min-h-[40px] w-full px-3 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-medium text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
             >
-              <Play className="w-3.5 h-3.5" />
-              Start Logging Timeline
+              <Play className="w-3.5 h-3.5 stroke-[1.75]" />
+              <span>Start Logging</span>
             </button>
           ) : (
             <button
+              type="button"
               onClick={stopProfiling}
               id="btn-stop-timeline-profiler"
-              className="w-full py-2 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-300 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="min-h-[40px] w-full px-3 rounded-xl bg-danger-soft hover:bg-danger/20 border border-danger/35 text-danger font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Square className="w-3.5 h-3.5" />
-              Stop & Finalize Analysis
+              <Square className="w-3.5 h-3.5 stroke-[1.75]" />
+              <span>Stop &amp; Finalize</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Profiler Display & Interactive Panel */}
+      {/* Results or Empty State */}
       {profileHistory.length > 0 ? (
         <div className="flex flex-col gap-4">
-          {/* Section Selector Tabs */}
-          <div className="flex border-b border-slate-800 gap-1 pb-px overflow-x-auto">
-            <button
-              onClick={() => setActiveTab('timeline')}
-              className={`pb-2 px-3 text-xs font-semibold border-b-2 transition-all shrink-0 cursor-pointer ${
-                activeTab === 'timeline'
-                  ? 'border-cyan-500 text-cyan-400'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Volume & Pitch Timeline
-            </button>
-            <button
-              onClick={() => setActiveTab('waterfall')}
-              className={`pb-2 px-3 text-xs font-semibold border-b-2 transition-all shrink-0 cursor-pointer ${
-                activeTab === 'waterfall'
-                  ? 'border-cyan-500 text-cyan-400'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Band Energy Heatmap
-            </button>
-            <button
-              onClick={() => setActiveTab('comparison')}
-              className={`pb-2 px-3 text-xs font-semibold border-b-2 transition-all shrink-0 cursor-pointer ${
-                activeTab === 'comparison'
-                  ? 'border-cyan-500 text-cyan-400'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Start ➔ Mid ➔ End Signatures
-            </button>
+          <div className="flex items-center gap-1 bg-surface-2 p-1 rounded-xl border border-border w-fit overflow-x-auto max-w-full">
+            {(
+              [
+                { id: 'timeline', label: 'Volume & Pitch' },
+                { id: 'waterfall', label: 'Band Heatmap' },
+                { id: 'comparison', label: 'Stage Signatures' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'bg-surface text-text shadow-xs'
+                    : 'text-text-muted hover:text-text'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* Render Tab Contents */}
-          <div className="pt-2">
-            {activeTab === 'timeline' && renderLineChart()}
-            {activeTab === 'waterfall' && renderWaterfallChart()}
-            {activeTab === 'comparison' && renderComparisonChart()}
-          </div>
+          {activeTab === 'timeline' && renderLineChart()}
+          {activeTab === 'waterfall' && renderWaterfallChart()}
+          {activeTab === 'comparison' && renderComparisonChart()}
 
-          {/* Dynamic Descriptive Summary Cards */}
           {summary && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-slate-800/60 pt-4">
-              {/* Start State */}
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/50 flex flex-col justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                    Starting Profile
-                  </span>
-                  <div className="text-sm font-semibold text-white flex items-center gap-1">
-                    <Volume2 className="w-3.5 h-3.5 text-cyan-400" />
-                    {summary.startPoint.rmsDb} dB
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Dominant: {summary.startPoint.peakNoteName} ({Math.round(summary.startPoint.peakFrequencyHz)} Hz)
-                  </div>
-                </div>
-                <div className="text-[10px] text-slate-500 mt-2 pt-1 border-t border-slate-900">
-                  Dominant Band: <span className="text-cyan-300 font-semibold">{summary.startDominantBand}</span>
-                </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-t border-border pt-4 text-xs">
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-muted">Starting Level</span>
+                <span className="font-mono tabular-nums font-semibold text-text">
+                  {summary.startPoint.rmsDb} dB · {summary.startPoint.peakNoteName}
+                </span>
+                <span className="text-[11px] text-text-muted">{summary.startDominantBand}</span>
               </div>
 
-              {/* End State */}
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/50 flex flex-col justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                    Ending Profile
-                  </span>
-                  <div className="text-sm font-semibold text-white flex items-center gap-1">
-                    <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                    {summary.endPoint.rmsDb} dB
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Dominant: {summary.endPoint.peakNoteName} ({Math.round(summary.endPoint.peakFrequencyHz)} Hz)
-                  </div>
-                </div>
-                <div className="text-[10px] text-slate-500 mt-2 pt-1 border-t border-slate-900">
-                  Dominant Band: <span className="text-emerald-300 font-semibold">{summary.endDominantBand}</span>
-                </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-muted">Ending Level</span>
+                <span className="font-mono tabular-nums font-semibold text-text">
+                  {summary.endPoint.rmsDb} dB · {summary.endPoint.peakNoteName}
+                </span>
+                <span className="text-[11px] text-text-muted">{summary.endDominantBand}</span>
               </div>
 
-              {/* Peak Spike Moment */}
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/50 flex flex-col justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                    Peak Signal Spike
-                  </span>
-                  <div className="text-sm font-semibold text-amber-400 flex items-center gap-1">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    {summary.maxRms} dB
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Occurred at <span className="font-mono text-white">{summary.loudestPoint.elapsedTimeSec}s</span>
-                  </div>
-                </div>
-                <div className="text-[10px] text-slate-500 mt-2 pt-1 border-t border-slate-900">
-                  Hz at Spike: <span className="text-amber-300 font-semibold">{Math.round(summary.loudestPoint.peakFrequencyHz)} Hz</span>
-                </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-muted">Peak Spike</span>
+                <span className="font-mono tabular-nums font-semibold text-accent">
+                  {summary.maxRms} dB at {summary.loudestPoint.elapsedTimeSec}s
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-text-muted">
+                  {Math.round(summary.loudestPoint.peakFrequencyHz)} Hz
+                </span>
               </div>
 
-              {/* Overall Evolution Verdict */}
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/50 flex flex-col justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                    Evolution Verdict
-                  </span>
-                  <div className="text-sm font-bold text-indigo-300 flex items-center gap-1">
-                    <Compass className="w-3.5 h-3.5 text-indigo-400" />
-                    {summary.soundBehavior}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Total recorded duration: <span className="font-mono text-white">{elapsedTime.toFixed(1)}s</span>
-                  </div>
-                </div>
-                <div className="text-[10px] text-slate-500 mt-2 pt-1 border-t border-slate-900">
-                  Drift Rate: <span className="text-indigo-300 font-semibold">{(summary.freqShiftHz / (elapsedTime || 1)).toFixed(1)} Hz/s</span>
-                </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-muted flex items-center gap-1">
+                  <Compass className="w-3 h-3 text-accent" /> Evolution
+                </span>
+                <span className="font-semibold text-text">{summary.soundBehavior}</span>
+                <span className="text-[11px] font-mono tabular-nums text-text-muted">
+                  {(summary.freqShiftHz / (elapsedTime || 1)).toFixed(1)} Hz/s
+                </span>
               </div>
             </div>
           )}
 
-          {/* Reset profile state */}
-          <div className="flex justify-end pt-1">
+          <div className="flex justify-end">
             <button
+              type="button"
               onClick={() => setProfileHistory([])}
               id="btn-clear-timeline-profiler"
-              className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-850 hover:border-slate-700 text-slate-400 hover:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              className="min-h-[36px] px-3 rounded-xl bg-surface-2 hover:bg-border border border-border text-text-muted hover:text-text text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5 text-slate-500" />
-              Clear Profile History
+              <Trash2 className="w-3.5 h-3.5 stroke-[1.75]" />
+              <span>Clear History</span>
             </button>
           </div>
         </div>
       ) : (
-        /* Empty State */
-        <div className="bg-slate-950/60 rounded-xl border border-slate-850 p-8 text-center flex flex-col items-center justify-center gap-2">
-          <History className="w-8 h-8 text-slate-700 animate-pulse" />
-          <h4 className="text-xs font-bold text-slate-300">Continuous Profiling Ready</h4>
-          <p className="text-xs text-slate-400 max-w-sm leading-relaxed">
-            Configure your profiling duration, then click "Start Logging Timeline" while audio is active to see a real-time, interactive stream of how the sound's volume and pitch change from start to finish.
+        <div className="py-6 px-4 text-center flex flex-col items-center justify-center gap-2 bg-surface-2/50 rounded-xl border border-border">
+          <History className="w-6 h-6 text-text-muted stroke-[1.5]" />
+          <h4 className="text-xs font-semibold text-text">Timeline Profiling Ready</h4>
+          <p className="text-xs text-text-muted max-w-sm leading-relaxed">
+            Choose a capture duration and start logging while audio is playing to inspect amplitude and pitch drift over time.
           </p>
         </div>
       )}
-    </div>
+    </section>
   );
 };

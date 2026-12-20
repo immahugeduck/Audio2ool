@@ -55,7 +55,7 @@ export interface CustomGradient {
 
 export type FrequencyZoomPreset = 'full' | 'sub-bass' | 'mid-vocal' | 'treble-air' | 'custom';
 
-export type SpectrogramColorMap = 'thermal' | 'viridis' | 'inferno' | 'magma' | 'matrix';
+export type SpectrogramColorMap = 'spectra' | 'thermal' | 'viridis' | 'inferno' | 'magma' | 'matrix';
 
 export interface VisualizerSettings {
   mode: VisualizationMode;

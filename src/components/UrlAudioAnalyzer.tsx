@@ -96,12 +96,13 @@ export const UrlAudioAnalyzer: React.FC<UrlAudioAnalyzerProps> = ({
   const [activeYoutubeId, setActiveYoutubeId] = useState<string | null>(null);
   const [activeYoutubeTitle, setActiveYoutubeTitle] = useState<string>('');
 
-  // Helper to extract YouTube video ID
+  // Helper to extract and strictly validate YouTube video ID
   const extractYoutubeId = (url: string): string | null => {
     if (!url) return null;
-    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+    const regExp = /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
     const match = url.match(regExp);
-    return (match && match[2].length === 11) ? match[2] : null;
+    const id = match?.[2] ?? '';
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
   };
 
   // Save history to localStorage

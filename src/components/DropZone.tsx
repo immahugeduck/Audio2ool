@@ -38,10 +38,12 @@ export const DropZone: React.FC<DropZoneProps> = ({ onFileDrop, children }) => {
       className="relative min-h-screen"
     >
       {isDragging && (
-        <div className="fixed inset-0 z-50 bg-cyan-950/80 backdrop-blur-md border-4 border-dashed border-cyan-400 flex flex-col items-center justify-center text-cyan-200 gap-4 animate-fade-in pointer-events-none">
-          <UploadCloud className="w-16 h-16 animate-bounce text-cyan-400" />
-          <h2 className="text-2xl font-bold tracking-tight">Drop Audio File to Analyze</h2>
-          <p className="text-sm text-cyan-300/80">Supports MP3, WAV, OGG, FLAC, M4A, AAC</p>
+        <div className="fixed inset-0 z-50 glass-panel border-2 border-dashed border-accent flex flex-col items-center justify-center text-text gap-3 pointer-events-none">
+          <div className="p-4 rounded-2xl bg-accent-soft text-accent">
+            <UploadCloud className="w-10 h-10 stroke-[1.5]" />
+          </div>
+          <h2 className="text-xl font-semibold tracking-tight">Drop Audio File to Analyze</h2>
+          <p className="text-sm text-text-muted">Supports MP3, WAV, OGG, FLAC, M4A, and AAC</p>
         </div>
       )}
       {children}

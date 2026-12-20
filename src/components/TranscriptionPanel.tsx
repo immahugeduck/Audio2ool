@@ -1,9 +1,8 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic,
   Square,
   FileText,
-  Loader2,
   Upload,
   CheckCircle2,
   AlertCircle,
@@ -23,12 +22,27 @@ interface TranscriptionPanelProps {
   enableMicrophone?: () => void;
 }
 
+function readBlobAsBase64(blobOrFile: Blob | File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.split(',')[1];
+      if (!base64) {
+        reject(new Error('Failed to encode audio payload to base64.'));
+        return;
+      }
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Unable to read audio data.'));
+    reader.readAsDataURL(blobOrFile);
+  });
+}
+
 export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
-  engineState,
   loadedFile,
   getMicStream,
   getMasterStream,
-  enableMicrophone,
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -40,7 +54,53 @@ export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearInterval(timerRef.current);
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
+
+  const handleTranscription = async (blobOrFile: Blob | File) => {
+    setIsTranscribing(true);
+    setError(null);
+
+    try {
+      const base64data = await readBlobAsBase64(blobOrFile);
+      const cleanMime = (blobOrFile.type || 'audio/webm').split(';')[0].trim();
+
+      const response = await fetch('/api/transcribe-audio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64: base64data,
+          mimeType: cleanMime,
+        }),
+      });
+
+      if (!response.ok) {
+        const errJson = await response.json().catch(() => ({}));
+        throw new Error(errJson.error || `Server responded with status ${response.status}`);
+      }
+
+      const data = await response.json();
+      if (data.success && typeof data.transcription === 'string') {
+        setTranscription(data.transcription);
+      } else {
+        throw new Error(data.error || 'Failed to transcribe audio.');
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'An error occurred during transcription.');
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
 
   const startRecording = async () => {
     setError(null);
@@ -66,13 +126,15 @@ export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
               stream = getMasterStream();
               setSourceType('master');
             } else {
-              throw new Error('Microphone stream is unavailable. Please click "Enable Mic" or play audio.');
+              throw new Error(
+                'Microphone stream is unavailable. Enable your microphone or switch to Master.'
+              );
             }
           }
         } else if (getMasterStream && getMasterStream()) {
           stream = getMasterStream();
         } else {
-          throw new Error('No active audio playback found to record. Start playback or switch to Mic.');
+          throw new Error('No active audio playback found. Start playback or switch to Mic.');
         }
       }
 
@@ -103,8 +165,8 @@ export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
         if (localStreamCreated && stream) {
           stream.getTracks().forEach((t) => t.stop());
         }
-        if (timerRef.current) {
-          clearInterval(timerRef.current);
+        if (timerRef.current !== null) {
+          window.clearInterval(timerRef.current);
           timerRef.current = null;
         }
         const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
@@ -115,19 +177,18 @@ export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
       setIsRecording(true);
       setRecordSeconds(0);
 
-      timerRef.current = setInterval(() => {
+      timerRef.current = window.setInterval(() => {
         setRecordSeconds((sec) => sec + 1);
       }, 1000);
-    } catch (err: any) {
-      console.warn('Media recording notice:', err);
-      setError(err.message || 'Recording is unavailable in this environment.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Recording is unavailable in this environment.');
       setIsRecording(false);
     }
   };
 
   const stopRecording = () => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
     if (mediaRecorderRef.current && isRecording) {
@@ -136,51 +197,9 @@ export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
     }
   };
 
-  const handleTranscription = async (blobOrFile: Blob | File) => {
-    setIsTranscribing(true);
-    setError(null);
-
-    try {
-      const reader = new FileReader();
-      reader.readAsDataURL(blobOrFile);
-      reader.onloadend = async () => {
-        const base64data = reader.result?.toString().split(',')[1];
-        if (!base64data) throw new Error('Failed to encode audio data');
-
-        const cleanMime = (blobOrFile.type || 'audio/webm').split(';')[0].trim();
-
-        const response = await fetch('/api/transcribe-audio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            audioBase64: base64data,
-            mimeType: cleanMime,
-          }),
-        });
-
-        if (!response.ok) {
-          const errJson = await response.json().catch(() => ({}));
-          throw new Error(errJson.error || `Server responded with status ${response.status}`);
-        }
-
-        const data = await response.json();
-        if (data.success) {
-          setTranscription(data.transcription);
-        } else {
-          setError(data.error || 'Failed to transcribe audio.');
-        }
-        setIsTranscribing(false);
-      };
-    } catch (err: unknown) {
-      console.warn('Transcription notice:', err);
-      setError((err as Error)?.message || 'An error occurred during transcription.');
-      setIsTranscribing(false);
-    }
-  };
-
   const handleDirectFileTranscription = async () => {
     if (!loadedFile) {
-      setError('No audio file is currently uploaded. Please upload a file first.');
+      setError('No audio file is currently loaded. Drop or upload an audio file first.');
       return;
     }
     setTranscription(null);
@@ -191,230 +210,225 @@ export const TranscriptionPanel: React.FC<TranscriptionPanelProps> = ({
     if (!transcription) return;
     navigator.clipboard.writeText(transcription);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   const downloadTranscription = () => {
     if (!transcription) return;
     const blob = new Blob([transcription], { type: 'text/plain;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `Audio_Transcript_${Date.now()}.txt`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `Audio_Transcript_${Date.now()}.txt`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col gap-4">
+    <section
+      aria-label="Audio transcription and speech analyzer"
+      className="bg-surface border border-border rounded-xl p-4 sm:p-6 flex flex-col gap-5"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-gradient-to-tr from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-300">
-            <FileText className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white tracking-wide">
-                AI Audio Transcription &amp; Speech Analyzer
-              </h3>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
-                Gemini 3.5 Transcribe
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              High-accuracy speech-to-text, acoustic event tagging &amp; audio file transcript extraction
-            </p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+        <div>
+          <h3 className="text-base font-semibold tracking-tight text-text">
+            Audio Transcription &amp; Speech Log
+          </h3>
+          <p className="text-xs text-text-muted mt-0.5">
+            Timestamped speech-to-text and non-verbal acoustic event tagging
+          </p>
         </div>
 
         {isRecording && (
-          <div className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/30 px-3 py-1 rounded-lg">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
-            </span>
-            <span className="text-xs font-mono font-bold text-rose-300">
-              Recording {recordSeconds}s
-            </span>
+          <div className="flex items-center gap-2 text-xs font-mono tabular-nums font-medium text-danger shrink-0">
+            <span className="w-2 h-2 rounded-full bg-danger" aria-hidden="true" />
+            <span>Recording {recordSeconds}s</span>
           </div>
         )}
       </div>
 
-      {/* Options Panel Grid */}
+      {/* Capture Options */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Stream Recorder Column */}
-        <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col justify-between gap-3">
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <h4 className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                <Mic className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Live Audio Stream Capture</span>
-              </h4>
+        {/* Live Stream Column */}
+        <div className="bg-surface-2/60 p-4 rounded-xl flex flex-col justify-between gap-4">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-text">Live Stream Capture</h4>
 
-              {/* Source Toggle */}
-              <div className="inline-flex rounded-md bg-slate-900 p-0.5 border border-slate-800 text-[11px]">
+              <div className="inline-flex rounded-lg bg-surface p-0.5 border border-border text-xs">
                 <button
+                  type="button"
                   onClick={() => setSourceType('mic')}
                   disabled={isRecording}
-                  className={`px-2 py-0.5 rounded font-semibold transition-all cursor-pointer ${
-                    sourceType === 'mic' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1 ${
+                    sourceType === 'mic'
+                      ? 'bg-accent-soft text-accent'
+                      : 'text-text-muted hover:text-text'
                   }`}
                 >
-                  Mic
+                  <Mic className="w-3 h-3 stroke-[1.5]" />
+                  <span>Mic</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSourceType('master')}
                   disabled={isRecording}
-                  className={`px-2 py-0.5 rounded font-semibold transition-all cursor-pointer ${
-                    sourceType === 'master' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1 ${
+                    sourceType === 'master'
+                      ? 'bg-accent-soft text-accent'
+                      : 'text-text-muted hover:text-text'
                   }`}
                 >
-                  Master Playback
+                  <Volume2 className="w-3 h-3 stroke-[1.5]" />
+                  <span>Master</span>
                 </button>
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Capture speech from {sourceType === 'mic' ? 'your live microphone' : 'the currently active master audio output'} and generate an exact transcript with timestamps.
+            <p className="text-xs text-text-muted leading-relaxed">
+              Capture {sourceType === 'mic' ? 'live microphone audio' : 'active master playback'} to generate a timestamped transcript.
             </p>
           </div>
 
-          <div>
-            {!isRecording ? (
-              <button
-                onClick={startRecording}
-                disabled={isTranscribing}
-                id="btn-start-transcription-recording"
-                className="w-full py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <Mic className="w-3.5 h-3.5" />
-                <span>Start Audio Capture to Transcribe</span>
-              </button>
-            ) : (
-              <button
-                onClick={stopRecording}
-                id="btn-stop-transcription-recording"
-                className="w-full py-2 px-3 rounded-lg bg-rose-500/20 border border-rose-500/60 text-rose-300 font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-rose-500/35 transition-all shadow-[0_0_15px_rgba(244,63,94,0.25)] cursor-pointer"
-              >
-                <Square className="w-3.5 h-3.5 fill-rose-300" />
-                <span>Stop &amp; Transcribe ({recordSeconds}s)</span>
-              </button>
-            )}
-          </div>
+          {!isRecording ? (
+            <button
+              type="button"
+              onClick={startRecording}
+              disabled={isTranscribing}
+              id="btn-start-transcription-recording"
+              className="min-h-[42px] w-full px-3 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-medium text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer active:scale-[0.98]"
+            >
+              <Mic className="w-3.5 h-3.5 stroke-[1.5]" />
+              <span>Start Capture</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={stopRecording}
+              id="btn-stop-transcription-recording"
+              className="min-h-[42px] w-full px-3 rounded-xl bg-danger-soft border border-danger/35 text-danger font-medium text-xs flex items-center justify-center gap-2 hover:bg-danger/20 transition-colors cursor-pointer active:scale-[0.98]"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              <span>Stop &amp; Transcribe ({recordSeconds}s)</span>
+            </button>
+          )}
         </div>
 
-        {/* Direct Uploaded File Column */}
-        <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col justify-between gap-3">
-          <div>
-            <h4 className="text-xs font-bold text-slate-200 flex items-center gap-1.5 mb-1.5">
-              <Upload className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Direct Audio File Transcription</span>
-            </h4>
+        {/* Direct File Column */}
+        <div className="bg-surface-2/60 p-4 rounded-xl flex flex-col justify-between gap-4">
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-text">Uploaded Audio File</h4>
             {loadedFile ? (
-              <div className="text-[11px] text-emerald-400 flex items-center gap-1.5 bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/20">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="font-semibold truncate">{loadedFile.name}</span>
-                <span className="text-[10px] text-slate-400 shrink-0 font-mono">
+              <div className="text-xs text-success flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 stroke-[1.5] shrink-0" />
+                <span className="font-medium truncate">{loadedFile.name}</span>
+                <span className="text-text-muted font-mono tabular-nums shrink-0">
                   ({(loadedFile.size / 1024 / 1024).toFixed(2)} MB)
                 </span>
               </div>
             ) : (
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Upload any audio file (WAV, MP3, WebM, OGG, M4A) via the Media Analyzer or drag &amp; drop to transcribe the entire file.
+              <p className="text-xs text-text-muted leading-relaxed">
+                Drop any WAV, MP3, WebM, OGG, or M4A file onto the window to transcribe it directly.
               </p>
             )}
           </div>
 
           <button
+            type="button"
             onClick={handleDirectFileTranscription}
             disabled={isTranscribing || isRecording || !loadedFile}
             id="btn-transcribe-file-direct"
-            className="w-full py-2 px-3 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            title={loadedFile ? 'Transcribe loaded file directly' : 'Please upload an audio file first'}
+            className="min-h-[42px] w-full px-3 rounded-xl bg-surface hover:bg-surface-2 border border-border text-text font-medium text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer active:scale-[0.98]"
           >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Transcribe Loaded Audio File</span>
+            <Upload className="w-3.5 h-3.5 stroke-[1.5]" />
+            <span>Transcribe Loaded File</span>
           </button>
         </div>
       </div>
 
-      {/* Error Alert banner */}
+      {/* Inline Error Banner */}
       {error && (
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2 text-xs text-rose-300">
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+        <div
+          role="alert"
+          className="bg-danger-soft border border-danger/25 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-danger"
+        >
+          <AlertCircle className="w-4 h-4 stroke-[1.5] shrink-0 mt-0.5" />
           <div>{error}</div>
         </div>
       )}
 
-      {/* Output Panel */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <label className="text-xs text-slate-300 font-semibold flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Transcription Output</span>
-          </label>
+      {/* Output Section */}
+      <div className="pt-4 border-t border-border flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-text">Transcript</span>
 
           {transcription && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
+                type="button"
                 onClick={copyTranscription}
                 id="btn-copy-transcription"
-                className="px-2.5 py-1 rounded-md bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-300 flex items-center gap-1 cursor-pointer transition-colors"
+                className="min-h-[34px] px-2.5 rounded-lg bg-surface-2 hover:bg-border border border-border text-xs font-medium text-text flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 text-success" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 stroke-[1.5]" />
+                )}
                 <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
 
               <button
+                type="button"
                 onClick={downloadTranscription}
                 id="btn-download-transcription"
-                className="px-2.5 py-1 rounded-md bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-cyan-300 flex items-center gap-1 cursor-pointer transition-colors"
+                className="min-h-[34px] px-2.5 rounded-lg bg-surface-2 hover:bg-border border border-border text-xs font-medium text-text flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Download className="w-3 h-3" />
-                <span>Save .TXT</span>
+                <Download className="w-3.5 h-3.5 stroke-[1.5]" />
+                <span>Save .txt</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => setTranscription(null)}
                 id="btn-clear-transcription"
-                className="p-1 rounded-md bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer transition-colors"
-                title="Clear"
+                aria-label="Clear transcript"
+                className="w-9 h-9 rounded-lg bg-surface-2 hover:bg-danger-soft border border-border text-text-muted hover:text-danger flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5 stroke-[1.5]" />
               </button>
             </div>
           )}
         </div>
 
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 min-h-[140px] flex flex-col relative overflow-hidden shadow-inner">
+        <div className="bg-surface-2/50 border border-border rounded-xl p-4 min-h-[144px] flex flex-col">
           {isTranscribing ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/85 backdrop-blur-xs z-10">
-              <Loader2 className="w-7 h-7 text-emerald-400 animate-spin" />
-              <div className="text-center">
-                <span className="text-xs text-emerald-300 font-semibold tracking-wide block">
-                  Gemini 3.5 Transcribe processing audio stream...
-                </span>
-                <span className="text-[11px] text-slate-400 mt-0.5 block">
-                  Detecting speech clarity, timestamps &amp; audio events
-                </span>
-              </div>
+            <div className="flex flex-col gap-2.5 py-1" aria-busy="true">
+              <div className="h-3.5 w-24 rounded skeleton-shimmer" />
+              <div className="h-4 w-full rounded skeleton-shimmer" />
+              <div className="h-4 w-11/12 rounded skeleton-shimmer" />
+              <div className="h-4 w-3/4 rounded skeleton-shimmer" />
             </div>
           ) : transcription ? (
-            <div className="text-xs sm:text-sm text-slate-100 leading-relaxed whitespace-pre-wrap font-sans">
+            <div className="text-xs sm:text-sm text-text leading-relaxed whitespace-pre-wrap">
               {transcription}
             </div>
           ) : (
-            <div className="m-auto text-xs text-slate-500 flex flex-col items-center gap-2 text-center py-6">
-              <FileText className="w-8 h-8 text-slate-700" />
-              <span>
-                Record a live audio snippet or select an uploaded file above to generate high-fidelity speech transcription.
-              </span>
+            <div className="m-auto flex flex-col items-center gap-2 text-center py-4">
+              <FileText className="w-7 h-7 stroke-[1.5] text-text-muted" />
+              <p className="text-xs text-text-muted max-w-sm leading-relaxed">
+                Record a live snippet or transcribe a loaded file to inspect speech timestamps and acoustic cues.
+              </p>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 };

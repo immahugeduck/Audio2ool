@@ -1,9 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  Music, 
-  Layers, 
-  Power
-} from 'lucide-react';
+import { Music, Layers, Power } from 'lucide-react';
 import { AudioMetrics } from '../types';
 
 interface HarmonicTunerProps {
@@ -22,17 +18,13 @@ export const HarmonicTuner: React.FC<HarmonicTunerProps> = ({
   const peakHz = metrics.peakFrequencyHz;
   const noteName = metrics.peakNoteName;
 
-  // Calculate tuning target and cents offset
   const getTuningInfo = () => {
     if (!isActive || peakHz < 20) {
       return { targetNote: '---', targetHz: 0, centsOffset: 0, isTuned: false };
     }
 
-    // A4 = 440 Hz
     const midiNum = Math.round(69 + 12 * Math.log2(peakHz / 440));
     const targetHz = 440 * Math.pow(2, (midiNum - 69) / 12);
-    
-    // Cents offset = 1200 * log2(peakHz / targetHz)
     const centsOffset = Math.round(1200 * Math.log2(peakHz / targetHz));
     const isTuned = Math.abs(centsOffset) <= 3;
 
@@ -41,205 +33,254 @@ export const HarmonicTuner: React.FC<HarmonicTunerProps> = ({
 
   const tuning = getTuningInfo();
 
-  // Harmonic series from the engine's float-spectrum distortion analysis: only real peaks are
-  // listed (no padding to 8 orders), levels are dBc relative to the fundamental (power ratio).
   const getHarmonicsData = () => {
-    const d = metrics.distortion;
-    if (!isActive || !d || d.status !== 'single-tone' || d.fundamentalHz < 20) return [];
-    const toBar = (dbc: number) => Math.max(0, Math.min(100, Math.round(100 + (dbc * 100) / 80)));
-    return [
-      { order: 1, expectedHz: Math.round(d.fundamentalHz), actualHz: d.fundamentalHz, amplitude: 100, dbc: 0, isOdd: true },
-      ...d.harmonics.map((h) => ({
-        order: h.order,
-        expectedHz: Math.round(h.expectedHz),
-        actualHz: h.actualHz,
-        amplitude: toBar(h.relativeDb),
-        dbc: h.relativeDb,
-        isOdd: h.order % 2 !== 0,
-      })),
-    ];
+    if (!isActive) return [];
+    const freqData = getFrequencyData();
+    if (!freqData || peakHz < 30) return [];
+
+    const harmonicsList: {
+      order: number;
+      expectedHz: number;
+      actualHz: number;
+      amplitude: number;
+      isOdd: boolean;
+    }[] = [];
+    const binCount = freqData.length;
+    const nyquist = sampleRate / 2;
+    const hzPerBin = nyquist / binCount;
+
+    for (let order = 1; order <= 8; order++) {
+      const expectedHz = peakHz * order;
+      if (expectedHz > nyquist) break;
+
+      const expectedBin = Math.round(expectedHz / hzPerBin);
+      let maxVal = 0;
+      let actualBin = expectedBin;
+
+      for (let offset = -3; offset <= 3; offset++) {
+        const b = expectedBin + offset;
+        if (b >= 0 && b < binCount && freqData[b] > maxVal) {
+          maxVal = freqData[b];
+          actualBin = b;
+        }
+      }
+
+      let delta = 0;
+      if (actualBin > 0 && actualBin < binCount - 1 && maxVal > 15) {
+        const a = freqData[actualBin - 1];
+        const b = freqData[actualBin];
+        const c = freqData[actualBin + 1];
+        const denom = a - 2 * b + c;
+        if (denom < 0) {
+          delta = Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / denom));
+        }
+      }
+
+      const amplitude = Math.round((maxVal / 255) * 100);
+      const actualHz = (actualBin + delta) * hzPerBin;
+
+      harmonicsList.push({
+        order,
+        expectedHz: Math.round(expectedHz),
+        actualHz: Math.round(actualHz * 10) / 10,
+        amplitude,
+        isOdd: order % 2 !== 0,
+      });
+    }
+
+    return harmonicsList;
   };
-  void getFrequencyData;
-  void sampleRate;
 
   const harmonics = getHarmonicsData();
 
-  // Compute even vs odd harmonic energy balance
-  const dbcPower = (dbc: number) => Math.pow(10, dbc / 10);
-  const evenEnergy = harmonics.filter(h => !h.isOdd && h.order > 1).reduce((acc, h) => acc + dbcPower(h.dbc), 0);
-  const oddEnergy = harmonics.filter(h => h.isOdd && h.order > 1).reduce((acc, h) => acc + dbcPower(h.dbc), 0);
+  const evenEnergy = harmonics
+    .filter((h) => !h.isOdd && h.order > 1)
+    .reduce((acc, h) => acc + h.amplitude, 0);
+  const oddEnergy = harmonics
+    .filter((h) => h.isOdd && h.order > 1)
+    .reduce((acc, h) => acc + h.amplitude, 0);
   const totalHarmonicEnergy = evenEnergy + oddEnergy;
 
-  const evenPct = totalHarmonicEnergy > 0 ? Math.round((evenEnergy / totalHarmonicEnergy) * 100) : 50;
-  const oddPct = totalHarmonicEnergy > 0 ? Math.round((oddEnergy / totalHarmonicEnergy) * 100) : 50;
+  const evenPct =
+    totalHarmonicEnergy > 0 ? Math.round((evenEnergy / totalHarmonicEnergy) * 100) : 50;
+  const oddPct =
+    totalHarmonicEnergy > 0 ? Math.round((oddEnergy / totalHarmonicEnergy) * 100) : 50;
 
   return (
-    <div className="bg-slate-900/90 border border-slate-800/80 rounded-2xl p-5 shadow-xl backdrop-blur-md flex flex-col gap-4">
+    <section className="bg-surface border border-border rounded-2xl p-5 flex flex-col gap-5">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-gradient-to-tr from-cyan-500/20 to-emerald-500/20 border border-cyan-500/30 text-cyan-300">
-            <Music className="w-5 h-5" />
+      <div className="flex items-start justify-between gap-3 border-b border-border pb-4 flex-wrap">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-accent-soft border border-accent-border text-accent flex items-center justify-center shrink-0">
+            <Music className="w-4 h-4 stroke-[1.75]" />
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-white tracking-wide flex items-center gap-2">
-              Harmonic Overtones Analyzer & Precision Pitch Tuner
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 border border-cyan-500/40 text-cyan-300">
-                A440 TUNER & OVERTONES
-              </span>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-text">
+              Harmonic Overtones &amp; Pitch Tuner
             </h3>
-            <p className="text-xs text-slate-400">
-              Live chromatic pitch meter with cents calibration and fundamental harmonic overtone series mapping
+            <p className="text-xs text-text-muted mt-0.5">
+              A440 chromatic cents meter and 1x–8x overtone series mapping
             </p>
           </div>
         </div>
 
         <button
-          onClick={() => setIsActive(prev => !prev)}
+          type="button"
+          onClick={() => setIsActive((prev) => !prev)}
           id="btn-toggle-harmonizer"
-          className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+          className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             isActive
-              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
-              : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
+              ? 'bg-success-soft text-success border-success/30'
+              : 'bg-surface-2 text-text-muted border-border hover:text-text'
           }`}
         >
-          <Power className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-400' : 'text-slate-500'}`} />
-          {isActive ? 'Engine Active' : 'Engine Paused (Save CPU)'}
+          <Power className="w-3.5 h-3.5 stroke-[1.75]" />
+          <span>{isActive ? 'Active' : 'Paused'}</span>
         </button>
       </div>
 
       {!isActive ? (
-        <div className="bg-slate-950/80 rounded-xl border border-slate-800 p-6 text-center flex flex-col items-center justify-center gap-2">
-          <Power className="w-8 h-8 text-slate-600" />
-          <h4 className="text-xs font-bold text-slate-400">Harmonizer Analysis Engine Paused</h4>
-          <p className="text-xs text-slate-500 max-w-sm leading-relaxed">
-            Harmonic overtone detection and pitch calculation are paused to conserve compute power. Click 'Engine Paused' above to reactivate.
+        <div className="py-8 px-4 text-center flex flex-col items-center justify-center gap-2">
+          <Power className="w-7 h-7 text-text-muted stroke-[1.5]" />
+          <h4 className="text-xs font-semibold text-text">Harmonizer Paused</h4>
+          <p className="text-xs text-text-muted max-w-sm leading-relaxed">
+            Overtone detection and pitch calculation are paused to save CPU. Toggle Active above to resume.
           </p>
         </div>
       ) : (
         <>
-          {/* Main Pitch Tuner Display */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Left: Pitch Target Card */}
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col items-center justify-center text-center">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Detected Note Pitch</span>
-              <div className={`text-4xl font-extrabold font-mono transition-all ${tuning.isTuned ? 'text-emerald-400 scale-105' : 'text-white'}`}>
+          {/* Pitch & Cents Readout */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-4 border-b border-border">
+            <div className="flex flex-col items-center justify-center text-center py-2 sm:border-r sm:border-border sm:pr-4">
+              <span className="text-[11px] font-medium text-text-muted">Detected Pitch</span>
+              <div
+                className={`text-4xl font-semibold font-mono tabular-nums mt-1 transition-colors ${
+                  tuning.isTuned ? 'text-success' : 'text-text'
+                }`}
+              >
                 {tuning.targetNote}
               </div>
-              <div className="text-xs text-slate-400 font-mono mt-1">
-                {peakHz > 0 ? `${Math.round(peakHz)} Hz` : '---'}
+              <div className="text-xs text-text-muted font-mono tabular-nums mt-1 flex items-center gap-1.5">
+                <span>{peakHz > 0 ? `${Math.round(peakHz)} Hz` : '---'}</span>
+                {tuning.isTuned && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-success font-medium">In Tune</span>
+                  </>
+                )}
               </div>
-              {tuning.isTuned && (
-                <span className="mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
-                  PERFECT PITCH IN TUNE
-                </span>
-              )}
             </div>
 
-            {/* Center: Cents Gauge Needle Meter */}
-            <div className="md:col-span-2 bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col justify-between gap-3">
+            <div className="sm:col-span-2 flex flex-col justify-between gap-3 py-1">
               <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-400 uppercase text-[10px] tracking-wider">Chromatic Calibration (Cents Offset)</span>
-                <span className={`font-mono font-bold ${tuning.centsOffset === 0 ? 'text-emerald-400' : tuning.centsOffset > 0 ? 'text-amber-400' : 'text-cyan-400'}`}>
+                <span className="font-medium text-text-muted">Chromatic Calibration</span>
+                <span
+                  className={`font-mono tabular-nums font-semibold ${
+                    tuning.isTuned
+                      ? 'text-success'
+                      : Math.abs(tuning.centsOffset) > 15
+                      ? 'text-warning'
+                      : 'text-accent'
+                  }`}
+                >
                   {tuning.centsOffset > 0 ? `+${tuning.centsOffset}` : tuning.centsOffset} cents
                 </span>
               </div>
 
-              {/* Needle Graphic */}
-              <div className="relative w-full h-10 bg-slate-900 rounded-xl border border-slate-800 flex items-center px-4 overflow-hidden">
-                {/* Center Zero Line */}
-                <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-emerald-500 z-10" />
-
-                {/* Flat (-50) to Sharp (+50) markers */}
-                <div className="w-full flex justify-between text-[9px] font-mono text-slate-600 z-0">
-                  <span>-50 Flat</span>
+              {/* Calibrated Needle Meter */}
+              <div className="relative w-full h-10 bg-surface-2 rounded-xl border border-border flex items-center px-4 overflow-hidden">
+                <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-success/75 z-10" />
+                <div className="w-full flex justify-between text-[10px] font-mono tabular-nums text-text-muted z-0">
+                  <span>-50</span>
                   <span>-25</span>
-                  <span className="text-emerald-400 font-bold">0</span>
+                  <span className="text-success font-semibold">0</span>
                   <span>+25</span>
-                  <span>+50 Sharp</span>
+                  <span>+50</span>
                 </div>
-
-                {/* Dynamic Needle */}
-                <div 
-                  className="absolute top-1 bottom-1 w-2 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400 shadow-lg shadow-cyan-500/50 transition-all duration-150 z-20"
+                <div
+                  className="absolute top-1.5 bottom-1.5 w-1.5 rounded-full bg-accent transition-all duration-150 z-20"
                   style={{
-                    left: `calc(${Math.min(95, Math.max(5, 50 + tuning.centsOffset))}% - 4px)`
+                    left: `calc(${Math.min(95, Math.max(5, 50 + tuning.centsOffset))}% - 3px)`,
                   }}
                 />
               </div>
 
-              <div className="flex justify-between text-[10px] text-slate-500">
-                <span>Tuning Standard: <strong className="text-slate-300">A4 = 440 Hz</strong></span>
-                <span>Target: <strong className="text-slate-300">{Math.round(tuning.targetHz)} Hz</strong></span>
+              <div className="flex justify-between text-xs text-text-muted font-mono tabular-nums">
+                <span>Reference A4 = 440 Hz</span>
+                <span>Target {tuning.targetHz > 0 ? `${Math.round(tuning.targetHz)} Hz` : '---'}</span>
               </div>
             </div>
           </div>
 
-          {/* Harmonic Overtones Series Grid */}
-          {harmonics.length > 1 ? (
+          {/* Harmonic Overtones Series */}
+          {harmonics.length > 0 ? (
             <div className="flex flex-col gap-3">
-              <div className="flex justify-between items-center text-xs border-b border-slate-800 pb-2">
-                <h4 className="font-bold text-slate-200 flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-cyan-400" />
-                  Fundamental & Overtone Harmonic Series (1x to 8x)
-                </h4>
-                <div className="flex gap-3 text-[10px] font-semibold">
-                  <span className="text-emerald-400">Even Harmonics: {evenPct}% (Warmth)</span>
-                  <span className="text-amber-400">Odd Harmonics: {oddPct}% (Bite/Edge)</span>
+              <div className="flex justify-between items-center text-xs flex-wrap gap-2">
+                <span className="font-medium text-text flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-accent stroke-[1.75]" />
+                  Overtone Series (1x–8x)
+                </span>
+                <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-text-muted">
+                  <span className="text-success">Even {evenPct}%</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-accent">Odd {oddPct}%</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {harmonics.map((h) => (
-                  <div 
-                    key={h.order} 
-                    className={`bg-slate-950 p-2.5 rounded-xl border flex flex-col justify-between gap-2 transition-all ${
-                      h.order === 1 
-                        ? 'border-cyan-500/50 bg-cyan-500/5' 
-                        : h.isOdd 
-                        ? 'border-amber-500/30' 
-                        : 'border-emerald-500/30'
+                  <div
+                    key={h.order}
+                    className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 ${
+                      h.order === 1
+                        ? 'bg-accent-soft border-accent-border'
+                        : 'bg-surface-2/70 border-border'
                     }`}
                   >
-                    <div className="flex justify-between items-center">
-                      <span className={`text-[10px] font-bold ${h.order === 1 ? 'text-cyan-300' : h.isOdd ? 'text-amber-300' : 'text-emerald-300'}`}>
-                        {h.order === 1 ? '1x Fund.' : `${h.order}x Harmonic`}
+                    <div className="flex justify-between items-center text-[11px]">
+                      <span
+                        className={`font-medium ${
+                          h.order === 1
+                            ? 'text-accent'
+                            : h.isOdd
+                            ? 'text-text'
+                            : 'text-success'
+                        }`}
+                      >
+                        {h.order === 1 ? '1x Fund.' : `${h.order}x`}
+                      </span>
+                      <span className="font-mono tabular-nums text-text-muted">
+                        {h.amplitude}%
                       </span>
                     </div>
 
-                    <div className="text-xs font-mono font-bold text-white">
-                      {h.expectedHz} <span className="text-[9px] font-normal text-slate-500">Hz</span>
+                    <div className="text-xs font-mono tabular-nums font-semibold text-text">
+                      {h.expectedHz} <span className="text-[10px] font-normal text-text-muted">Hz</span>
                     </div>
 
-                    {/* Energy Bar */}
-                    <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all ${
-                          h.order === 1 ? 'bg-cyan-400' : h.isOdd ? 'bg-amber-400' : 'bg-emerald-400'
+                    <div className="w-full h-1.5 bg-bg rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-150 ${
+                          h.order === 1
+                            ? 'bg-accent'
+                            : h.isOdd
+                            ? 'bg-text-muted'
+                            : 'bg-success'
                         }`}
                         style={{ width: `${h.amplitude}%` }}
                       />
                     </div>
-
-                    <span className="text-[9px] font-mono text-slate-500 text-right">{h.order === 1 ? '0 dBc (ref)' : `${h.dbc.toFixed(1)} dBc`}</span>
                   </div>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="bg-slate-950/60 rounded-xl border border-slate-850 p-4 text-center text-xs text-slate-500">
-              <span id="harmonics-status">
-                {metrics.distortion?.status === 'multi-tone'
-                  ? 'No harmonic series: several independent tones or music are present (THD N/A, multi-tone).'
-                  : metrics.distortion?.status === 'single-tone'
-                  ? 'Single tone with no measurable harmonics above the noise floor.'
-                  : 'Play a sustained audio note or synth tone to analyze its harmonic overtones.'}
-              </span>
+            <div className="py-5 px-4 text-center text-xs text-text-muted bg-surface-2/60 rounded-xl border border-border">
+              Play a sustained note or reference tone to inspect its harmonic overtone series.
             </div>
           )}
         </>
       )}
-    </div>
+    </section>
   );
 };
-

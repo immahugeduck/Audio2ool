@@ -5,16 +5,16 @@ import {
   RefreshCw,
   History,
   AlertCircle,
-  Cpu,
-  Zap,
   Radio,
-  CheckCircle2,
   Volume2,
-  Sliders,
-  ShieldCheck,
-  Activity,
+  AudioWaveform,
 } from 'lucide-react';
-import { AudioEngineState, AudioMetrics, AiNoiseDetectionResult, NoiseBaselineProfile } from '../types';
+import {
+  AudioEngineState,
+  AudioMetrics,
+  AiNoiseDetectionResult,
+  NoiseBaselineProfile,
+} from '../types';
 
 interface AiNoiseDetectorProps {
   engineState: AudioEngineState;
@@ -24,6 +24,24 @@ interface AiNoiseDetectorProps {
   getMicStream?: () => MediaStream | null;
   getMasterStream?: () => MediaStream | null;
   onDetectResult?: (result: AiNoiseDetectionResult) => void;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        const parts = reader.result.split(',');
+        if (parts[1]) {
+          resolve(parts[1]);
+          return;
+        }
+      }
+      reject(new Error('Failed to encode audio stream to base64.'));
+    };
+    reader.onerror = () => reject(new Error('Failed to read recorded audio clip.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
@@ -46,7 +64,8 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
-  const autoIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const autoIntervalRef = useRef<number | null>(null);
+  const progressIntervalRef = useRef<number | null>(null);
   const isBusyRef = useRef(false);
 
   const metricsRef = useRef(metrics);
@@ -55,53 +74,26 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
-  // Auto-switch to master if mic is not active and master is playing
   useEffect(() => {
     if (!engineState.micActive && engineState.isPlaying && captureSource === 'mic') {
       setCaptureSource('master');
     }
-  }, [engineState.micActive, engineState.isPlaying]);
+  }, [engineState.micActive, engineState.isPlaying, captureSource]);
 
-  // Helper to map sound category/title to an appropriate emoji icon
-  const getSoundEmoji = (soundName: string, category: string): string => {
-    const s = soundName.toLowerCase();
-    const c = category.toLowerCase();
+  useEffect(() => {
+    return () => {
+      if (progressIntervalRef.current !== null) {
+        window.clearInterval(progressIntervalRef.current);
+      }
+      if (autoIntervalRef.current !== null) {
+        window.clearInterval(autoIntervalRef.current);
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
 
-    if (s.includes('clap') || s.includes('applaus')) return '👏';
-    if (s.includes('type') || s.includes('keyb') || s.includes('click')) return '⌨️';
-    if (s.includes('whistl')) return '😗';
-    if (s.includes('snap')) return '🫰';
-    if (s.includes('speech') || s.includes('talk') || s.includes('voic') || s.includes('convers')) return '🗣️';
-    if (s.includes('sing') || s.includes('hum')) return '🎙️';
-    if (s.includes('laugh') || s.includes('giggle')) return '😄';
-    if (s.includes('cough') || s.includes('sneeze')) return '🤧';
-    if (s.includes('fan') || s.includes('hvac') || s.includes('wind') || s.includes('blow')) return '🌬️';
-    if (s.includes('music') || s.includes('song') || s.includes('instrument') || s.includes('piano') || s.includes('guitar') || s.includes('synth')) return '🎵';
-    if (s.includes('silenc') || s.includes('quiet') || s.includes('static') || s.includes('background')) return '🤫';
-    if (s.includes('tap') || s.includes('drum') || s.includes('knock') || s.includes('percuss')) return '🥁';
-    if (c.includes('human')) return '👤';
-    if (c.includes('mechanical') || c.includes('ambient')) return '🔊';
-    return '🎧';
-  };
-
-  // Convert Blob to Base64
-  const blobToBase64 = (blob: Blob): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (typeof reader.result === 'string') {
-          const base64 = reader.result.split(',')[1];
-          resolve(base64);
-        } else {
-          reject(new Error('Failed to encode audio stream to base64'));
-        }
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  };
-
-  // Capture a 2.2-second live audio snippet and classify via Gemini 3.8 Flash
   const captureAndClassify = useCallback(async () => {
     if (isBusyRef.current) return;
     isBusyRef.current = true;
@@ -111,37 +103,36 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
     let localStreamCreated = false;
 
     try {
-      // 1. Resolve source stream
       if (captureSource === 'master' && getMasterStream) {
         activeStream = getMasterStream();
       } else if (captureSource === 'mic' && getMicStream) {
         activeStream = getMicStream();
       }
 
-      // If active stream not ready, attempt fallback
       if (!activeStream || activeStream.getAudioTracks().length === 0) {
         if (captureSource === 'mic') {
           try {
             activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
             localStreamCreated = true;
-          } catch (micErr) {
-            // If mic fails, try master output if available
+          } catch {
             if (getMasterStream && getMasterStream()) {
               activeStream = getMasterStream();
               setCaptureSource('master');
             } else {
-              throw new Error('Microphone access is unavailable. Please click "Enable Mic" or play audio first.');
+              throw new Error(
+                'Microphone access is unavailable. Click Enable Mic or switch to Master Output.'
+              );
             }
           }
         } else if (getMasterStream && getMasterStream()) {
           activeStream = getMasterStream();
         } else {
-          throw new Error('No audio source active. Please play a track or enable microphone.');
+          throw new Error('No active audio source found. Play a track or enable your microphone.');
         }
       }
 
       if (!activeStream || activeStream.getAudioTracks().length === 0) {
-        throw new Error('No audio stream track available for recording.');
+        throw new Error('No audio track available for capture.');
       }
 
       audioChunksRef.current = [];
@@ -166,27 +157,30 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
 
       setIsRecording(true);
       setRecordProgress(0);
-
-      // Start recording
       mediaRecorder.start(100);
 
-      // Animate progress over 2.2 seconds
       const startTime = Date.now();
       const recordDurationMs = 2200;
 
-      const progressInterval = setInterval(() => {
+      progressIntervalRef.current = window.setInterval(() => {
         const elapsed = Date.now() - startTime;
         const pct = Math.min(100, Math.round((elapsed / recordDurationMs) * 100));
         setRecordProgress(pct);
-        if (elapsed >= recordDurationMs) {
-          clearInterval(progressInterval);
+        if (elapsed >= recordDurationMs && progressIntervalRef.current !== null) {
+          window.clearInterval(progressIntervalRef.current);
+          progressIntervalRef.current = null;
         }
       }, 50);
 
-      await new Promise((resolve) => setTimeout(resolve, recordDurationMs));
+      await new Promise<void>((resolve) => {
+        window.setTimeout(() => resolve(), recordDurationMs);
+      });
 
       if (mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
+        await new Promise<void>((resolve) => {
+          mediaRecorder.onstop = () => resolve();
+          mediaRecorder.stop();
+        });
       }
 
       if (localStreamCreated && activeStream) {
@@ -202,7 +196,6 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
       const currentMetrics = metricsRef.current;
       const currentProfile = profileRef.current;
 
-      // Call upgraded Gemini 3.8 Flash endpoint with full telemetry
       const response = await fetch('/api/classify-audio', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -238,43 +231,46 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
       if (data.success && data.detection) {
         const result: AiNoiseDetectionResult = {
           ...data.detection,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
         };
         setLatestResult(result);
         setHistory((prev) => [result, ...prev.slice(0, 9)]);
-        if (onDetectResult) {
-          onDetectResult(result);
-        }
+        onDetectResult?.(result);
       } else {
-        throw new Error('Invalid detection payload format from server');
+        throw new Error('Unexpected response format from acoustic classifier.');
       }
     } catch (err: unknown) {
-      console.warn('AI Noise Classifier Notice:', err);
-      setErrorMsg((err as Error)?.message || 'Could not analyze audio stream');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to classify audio stream.');
     } finally {
+      if (progressIntervalRef.current !== null) {
+        window.clearInterval(progressIntervalRef.current);
+        progressIntervalRef.current = null;
+      }
       setIsRecording(false);
       setIsAnalyzing(false);
       isBusyRef.current = false;
     }
   }, [captureSource, getMasterStream, getMicStream, onDetectResult]);
 
-  // Handle Auto Mode polling loop
   useEffect(() => {
     if (autoMode) {
       captureAndClassify();
-      autoIntervalRef.current = setInterval(() => {
+      autoIntervalRef.current = window.setInterval(() => {
         captureAndClassify();
-      }, 7000);
-    } else {
-      if (autoIntervalRef.current) {
-        clearInterval(autoIntervalRef.current);
-        autoIntervalRef.current = null;
-      }
+      }, 7500);
+    } else if (autoIntervalRef.current !== null) {
+      window.clearInterval(autoIntervalRef.current);
+      autoIntervalRef.current = null;
     }
 
     return () => {
-      if (autoIntervalRef.current) {
-        clearInterval(autoIntervalRef.current);
+      if (autoIntervalRef.current !== null) {
+        window.clearInterval(autoIntervalRef.current);
+        autoIntervalRef.current = null;
       }
     };
   }, [autoMode, captureAndClassify]);
@@ -282,384 +278,332 @@ export const AiNoiseDetector: React.FC<AiNoiseDetectorProps> = ({
   const isSourceActive =
     captureSource === 'mic'
       ? engineState.micActive
-      : engineState.isPlaying || (getMasterStream && getMasterStream() !== null);
+      : engineState.isPlaying || Boolean(getMasterStream && getMasterStream() !== null);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col gap-4">
+    <section
+      aria-label="Acoustic sound classifier"
+      className="bg-surface border border-border rounded-xl p-4 sm:p-6 flex flex-col gap-5"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-gradient-to-tr from-cyan-500/20 to-purple-500/20 border border-cyan-500/30 text-cyan-300">
-            <Cpu className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white tracking-wide">
-                AI Acoustic Sound Classifier
-              </h3>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 border border-cyan-500/40 text-cyan-300">
-                Gemini 3.8 Flash
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              Multimodal audio classification, harmonic fingerprinting &amp; psychoacoustics
-            </p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+        <div>
+          <h3 className="text-base font-semibold tracking-tight text-text">
+            Acoustic Sound Classifier
+          </h3>
+          <p className="text-xs text-text-muted mt-0.5">
+            Multimodal signature classification, psychoacoustics, and corrective EQ guidance
+          </p>
         </div>
 
-        {/* Source Selector & Auto Toggle */}
-        <div className="flex items-center gap-2">
-          {/* Source Toggle */}
-          <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 text-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div
+            role="group"
+            aria-label="Classification audio source"
+            className="inline-flex rounded-xl bg-surface-2 p-1 border border-border text-xs"
+          >
             <button
+              type="button"
               onClick={() => setCaptureSource('mic')}
-              className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`min-h-[34px] px-3 rounded-lg font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                 captureSource === 'mic'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-surface text-text shadow-xs'
+                  : 'text-text-muted hover:text-text'
               }`}
             >
-              <Mic className="w-3 h-3" />
+              <Mic className="w-3.5 h-3.5 stroke-[1.5]" />
               <span>Mic</span>
             </button>
             <button
+              type="button"
               onClick={() => setCaptureSource('master')}
-              className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`min-h-[34px] px-3 rounded-lg font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                 captureSource === 'master'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-surface text-text shadow-xs'
+                  : 'text-text-muted hover:text-text'
               }`}
             >
-              <Volume2 className="w-3 h-3" />
-              <span>Master Output</span>
+              <Volume2 className="w-3.5 h-3.5 stroke-[1.5]" />
+              <span>Master</span>
             </button>
           </div>
 
-          {/* Auto Guessing Toggle */}
           <button
+            type="button"
             onClick={() => setAutoMode(!autoMode)}
             id="btn-toggle-auto-noise-ai"
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[42px] px-3 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap active:scale-[0.97] ${
               autoMode
-                ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 shadow-md shadow-cyan-500/10'
-                : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                ? 'bg-accent-soft border-accent-border text-accent'
+                : 'bg-surface-2 border-border text-text-muted hover:text-text'
             }`}
           >
-            <Radio className={`w-3.5 h-3.5 ${autoMode ? 'animate-pulse text-cyan-400' : ''}`} />
-            <span>{autoMode ? 'Auto: ON' : 'Auto: OFF'}</span>
+            <Radio className="w-3.5 h-3.5 stroke-[1.5]" />
+            <span>{autoMode ? 'Auto On' : 'Auto Off'}</span>
           </button>
         </div>
       </div>
 
-      {/* Source Prompt if Selected Source is Inactive */}
+      {/* Inactive Mic Prompt */}
       {!isSourceActive && captureSource === 'mic' && (
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-300 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
-            <Mic className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span>
-              Microphone is standby. Enable mic to classify ambient room noises, or switch to <strong className="text-white">Master Output</strong> to analyze synth presets/files.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
+        <div className="bg-surface-2/70 border border-border rounded-xl p-3.5 text-xs text-text-muted flex items-center justify-between gap-3 flex-wrap">
+          <span>
+            Microphone is on standby. Enable it for ambient room analysis or switch to Master Output.
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={enableMicrophone}
-              className="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 font-bold border border-cyan-500/40 cursor-pointer transition-colors"
+              className="min-h-[36px] px-3 rounded-lg bg-accent text-accent-fg font-medium cursor-pointer hover:bg-accent-hover transition-colors"
             >
               Enable Mic
             </button>
             <button
+              type="button"
               onClick={() => setCaptureSource('master')}
-              className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-semibold border border-slate-700 cursor-pointer transition-colors"
+              className="min-h-[36px] px-3 rounded-lg bg-surface border border-border text-text font-medium cursor-pointer hover:bg-surface-2 transition-colors"
             >
-              Use Master Audio
+              Use Master
             </button>
           </div>
         </div>
       )}
 
-      {/* Main Trigger & Progress */}
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <button
-            onClick={captureAndClassify}
-            disabled={isRecording || isAnalyzing}
-            id="btn-guess-mic-noise-now"
-            className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-lg cursor-pointer ${
-              isRecording
-                ? 'bg-rose-500/20 border border-rose-500 text-rose-300 shadow-rose-500/10 animate-pulse'
-                : isAnalyzing
-                ? 'bg-purple-500/20 border border-purple-500 text-purple-300 shadow-purple-500/10'
-                : 'bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white shadow-cyan-500/20'
-            }`}
-          >
-            {isRecording ? (
-              <>
-                <Activity className="w-4 h-4 animate-spin" />
-                <span>Capturing {captureSource === 'mic' ? 'Microphone' : 'Master Audio'}... ({recordProgress}%)</span>
-              </>
-            ) : isAnalyzing ? (
-              <>
-                <Sparkles className="w-4 h-4 animate-spin text-purple-300" />
-                <span>Gemini 3.8 Flash Analyzing Acoustic Signatures...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4 text-cyan-200" />
-                <span>Classify {captureSource === 'mic' ? 'Live Mic Noise' : 'Master Audio Sound'} Now</span>
-              </>
-            )}
-          </button>
+      {/* Primary Action Row */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={captureAndClassify}
+          disabled={isRecording || isAnalyzing}
+          id="btn-guess-mic-noise-now"
+          className={`min-h-[44px] flex-1 px-4 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed ${
+            isRecording
+              ? 'bg-danger-soft border border-danger/30 text-danger'
+              : 'bg-accent hover:bg-accent-hover text-accent-fg'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 stroke-[1.5] shrink-0" />
+          <span>
+            {isRecording
+              ? `Capturing ${captureSource === 'mic' ? 'Microphone' : 'Master'} (${recordProgress}%)`
+              : isAnalyzing
+              ? 'Analyzing Acoustic Signature...'
+              : `Classify ${captureSource === 'mic' ? 'Live Microphone' : 'Master Audio'}`}
+          </span>
+        </button>
 
+        {(latestResult || history.length > 0 || errorMsg) && (
           <button
+            type="button"
             onClick={() => {
               setLatestResult(null);
               setHistory([]);
               setErrorMsg(null);
             }}
             id="btn-clear-ai-history"
-            className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 cursor-pointer transition-all"
-            title="Clear Detection Results"
+            aria-label="Clear classification results"
+            title="Clear results"
+            className="w-11 h-11 rounded-xl bg-surface-2 border border-border text-text-muted hover:text-text flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-4 h-4 stroke-[1.5]" />
           </button>
+        )}
+      </div>
+
+      {/* Capture Progress Bar */}
+      {isRecording && (
+        <div className="w-full bg-surface-2 rounded-full h-1.5 overflow-hidden">
+          <div
+            className="bg-danger h-full transition-all duration-75"
+            style={{ width: `${recordProgress}%` }}
+          />
         </div>
+      )}
 
-        {/* Recording Progress Bar */}
-        {isRecording && (
-          <div className="w-full bg-slate-950 rounded-full h-1.5 border border-slate-800 overflow-hidden">
-            <div
-              className="bg-gradient-to-r from-cyan-500 via-purple-500 to-rose-500 h-full transition-all duration-75"
-              style={{ width: `${recordProgress}%` }}
-            />
-          </div>
-        )}
+      {/* Inline Error State */}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="bg-danger-soft border border-danger/25 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-danger"
+        >
+          <AlertCircle className="w-4 h-4 stroke-[1.5] shrink-0 mt-0.5" />
+          <div>{errorMsg}</div>
+        </div>
+      )}
 
-        {/* Error Banner */}
-        {errorMsg && (
-          <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5 text-xs text-rose-300">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-semibold">Classification Notice: </span>
-              {errorMsg}
+      {/* Loading Skeleton (Matches Final Result Geometry) */}
+      {isAnalyzing && (
+        <div className="pt-4 border-t border-border flex flex-col gap-4" aria-busy="true">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-2 flex-1">
+              <div className="h-3 w-32 rounded skeleton-shimmer" />
+              <div className="h-6 w-52 rounded skeleton-shimmer" />
             </div>
+            <div className="h-6 w-20 rounded skeleton-shimmer" />
           </div>
-        )}
-
-        {/* Active Guessed Noise Display Card */}
-        {latestResult && (
-          <div className="bg-slate-950 border border-cyan-500/30 rounded-xl p-4 shadow-inner flex flex-col gap-3">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl p-2.5 bg-slate-900 border border-slate-800 rounded-xl shadow-sm">
-                  {getSoundEmoji(latestResult.primarySound, latestResult.category)}
-                </span>
-                <div>
-                  <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
-                    <span>Acoustic Classification</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 font-semibold uppercase">
-                      {latestResult.category}
-                    </span>
-                  </div>
-                  <h4 className="text-lg font-bold text-white capitalize tracking-wide mt-0.5">
-                    {latestResult.primarySound}
-                  </h4>
-                </div>
-              </div>
-
-              {/* Confidence Meter */}
-              <div className="text-right shrink-0">
-                <div className="text-xs font-mono font-bold text-cyan-400">
-                  {latestResult.confidence}% Match
-                </div>
-                <div className="w-24 bg-slate-900 rounded-full h-2 border border-slate-800 mt-1 overflow-hidden">
-                  <div
-                    className="bg-gradient-to-r from-cyan-500 to-purple-500 h-full rounded-full transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(5, latestResult.confidence))}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Description */}
-            <p className="text-xs text-slate-200 leading-relaxed font-normal">
-              {latestResult.description}
-            </p>
-
-            {latestResult.acousticCharacteristics && (
-              <div className="text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 flex items-start gap-2">
-                <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="text-cyan-300">Acoustic Signature: </strong>
-                  {latestResult.acousticCharacteristics}
-                </div>
-              </div>
-            )}
-
-            {/* Psychoacoustic Metric Ratings */}
-            {latestResult.psychoacoustics && (
-              <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 border-b border-slate-800/80 pb-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <Sliders className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Psychoacoustic Profile</span>
-                  </div>
-                  <span className="text-cyan-400 font-mono text-[10px] px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/20">
-                    {latestResult.psychoacoustics.soundPurity} ({latestResult.psychoacoustics.perceivedLoudnessLufs} LUFS)
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px]">
-                  <div>
-                    <div className="flex justify-between text-slate-400 mb-0.5">
-                      <span>Sharpness</span>
-                      <span className="text-slate-200 font-mono">{latestResult.psychoacoustics.sharpnessScore}%</span>
-                    </div>
-                    <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                      <div className="bg-cyan-400 h-full" style={{ width: `${latestResult.psychoacoustics.sharpnessScore}%` }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-slate-400 mb-0.5">
-                      <span>Brightness</span>
-                      <span className="text-slate-200 font-mono">{latestResult.psychoacoustics.brightnessScore}%</span>
-                    </div>
-                    <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                      <div className="bg-amber-400 h-full" style={{ width: `${latestResult.psychoacoustics.brightnessScore}%` }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-slate-400 mb-0.5">
-                      <span>Warmth</span>
-                      <span className="text-slate-200 font-mono">{latestResult.psychoacoustics.warmthScore}%</span>
-                    </div>
-                    <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                      <div className="bg-purple-400 h-full" style={{ width: `${latestResult.psychoacoustics.warmthScore}%` }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-slate-400 mb-0.5">
-                      <span>Harshness</span>
-                      <span className="text-slate-200 font-mono">{latestResult.psychoacoustics.harshnessScore}%</span>
-                    </div>
-                    <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
-                      <div className="bg-rose-400 h-full" style={{ width: `${latestResult.psychoacoustics.harshnessScore}%` }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Recommended Fixes / Acoustic Treatment */}
-            {latestResult.recommendedFixes && (
-              <div className="bg-cyan-500/5 border border-cyan-500/20 rounded-xl p-3 text-[11px] flex flex-col gap-1.5">
-                <div className="font-semibold text-cyan-300 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Actionable Acoustic Engineering Fixes:</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-1">
-                  <div className="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
-                    <span className="text-cyan-400 font-semibold block mb-0.5">EQ Filtering:</span>
-                    <span className="text-slate-300">{latestResult.recommendedFixes.eqAction}</span>
-                  </div>
-                  <div className="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
-                    <span className="text-purple-400 font-semibold block mb-0.5">Room Treatment:</span>
-                    <span className="text-slate-300">{latestResult.recommendedFixes.roomTreatment}</span>
-                  </div>
-                  <div className="bg-slate-900/80 p-2 rounded-lg border border-slate-800">
-                    <span className="text-emerald-400 font-semibold block mb-0.5">Hardware / Isolation:</span>
-                    <span className="text-slate-300">{latestResult.recommendedFixes.hardwareFix}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Secondary Candidate Guesses */}
-            {latestResult.top2OtherNoises && latestResult.top2OtherNoises.length > 0 && (
-              <div className="flex items-center gap-2 text-xs text-slate-400 pt-0.5">
-                <span className="font-medium text-slate-500">Other acoustic candidates:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {latestResult.top2OtherNoises.map((noise, idx) => (
-                    <span
-                      key={idx}
-                      className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 text-[11px]"
-                    >
-                      {noise}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Quick Sound Testing Prompts */}
-        <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3">
-          <div className="text-[11px] font-medium text-slate-400 mb-2 flex items-center justify-between">
-            <span>Quick Sound Testing Prompts:</span>
-            <span className="text-cyan-400 font-semibold text-[10px]">Gemini Acoustic Classifier</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { label: '👏 Clapping', hint: 'Clap hands 2-3 times' },
-              { label: '⌨️ Typing', hint: 'Tap keys rapidly on keyboard' },
-              { label: '😗 Whistling', hint: 'Whistle a pure tone pitch' },
-              { label: '🗣️ Speaking', hint: 'Say a quick sentence into mic' },
-              { label: '🫰 Finger Snaps', hint: 'Snap fingers twice' },
-              { label: '🌬️ HVAC / Blowing', hint: 'Gentle breath or fan hum' },
-              { label: '🎵 Synth / Music', hint: 'Play melody or chords' },
-            ].map((item, idx) => (
-              <button
-                key={idx}
-                onClick={() => {
-                  if (!isRecording && !isAnalyzing) {
-                    captureAndClassify();
-                  }
-                }}
-                id={`btn-test-noise-${idx}`}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-900 border border-slate-800 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/50 transition-all cursor-pointer"
-                title={`Try: ${item.hint}`}
-              >
-                {item.label}
-              </button>
+          <div className="h-4 w-full rounded skeleton-shimmer" />
+          <div className="h-4 w-5/6 rounded skeleton-shimmer" />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="h-10 rounded-lg skeleton-shimmer" />
             ))}
           </div>
         </div>
+      )}
 
-        {/* Sound History Log */}
-        {history.length > 1 && (
-          <div className="border-t border-slate-800 pt-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-400 mb-2">
-              <History className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Recent Classified Audio Events</span>
+      {/* Empty State */}
+      {!isAnalyzing && !latestResult && !errorMsg && (
+        <div className="py-8 px-4 border border-dashed border-border rounded-xl flex flex-col items-center justify-center text-center gap-2.5">
+          <AudioWaveform className="w-7 h-7 stroke-[1.5] text-text-muted" />
+          <p className="text-xs text-text-muted max-w-sm leading-relaxed">
+            Capture a 2.2-second sample to identify sound sources, measure psychoacoustic traits, and receive corrective EQ guidance.
+          </p>
+        </div>
+      )}
+
+      {/* Populated Classification Result */}
+      {!isAnalyzing && latestResult && (
+        <div className="pt-4 border-t border-border flex flex-col gap-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs text-text-muted">
+                <span>{latestResult.category}</span>
+                {latestResult.timestamp && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{latestResult.timestamp}</span>
+                  </>
+                )}
+              </div>
+              <h4 className="text-lg font-semibold text-text capitalize mt-0.5">
+                {latestResult.primarySound}
+              </h4>
             </div>
-            <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1">
-              {history.slice(1).map((item, index) => (
+
+            <div className="text-right shrink-0">
+              <div className="text-sm font-mono tabular-nums font-semibold text-accent">
+                {latestResult.confidence}% match
+              </div>
+              <div className="w-24 bg-surface-2 rounded-full h-1.5 mt-1.5 overflow-hidden">
                 <div
-                  key={index}
-                  className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800/80 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-base">{getSoundEmoji(item.primarySound, item.category)}</span>
-                    <span className="font-semibold text-slate-200 capitalize">{item.primarySound}</span>
-                    <span className="text-[10px] text-slate-500 bg-slate-900 px-1.5 py-0.5 rounded">
-                      {item.category}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono font-semibold text-cyan-400">
-                      {item.confidence}%
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-mono">{item.timestamp}</span>
-                  </div>
-                </div>
-              ))}
+                  className="bg-accent h-full rounded-full transition-all duration-300"
+                  style={{ width: `${Math.min(100, Math.max(5, latestResult.confidence))}%` }}
+                />
+              </div>
             </div>
           </div>
-        )}
-      </div>
-    </div>
+
+          <p className="text-xs sm:text-sm text-text leading-relaxed">
+            {latestResult.description}
+          </p>
+
+          {latestResult.acousticCharacteristics && (
+            <div className="text-xs text-text-muted leading-relaxed">
+              <span className="font-medium text-text">Signature: </span>
+              {latestResult.acousticCharacteristics}
+            </div>
+          )}
+
+          {/* Psychoacoustic Profile */}
+          {latestResult.psychoacoustics && (
+            <div className="pt-4 border-t border-border flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-text">Psychoacoustic Profile</span>
+                <span className="font-mono tabular-nums text-text-muted">
+                  {latestResult.psychoacoustics.soundPurity} ·{' '}
+                  {latestResult.psychoacoustics.perceivedLoudnessLufs} LUFS
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {[
+                  { label: 'Sharpness', val: latestResult.psychoacoustics.sharpnessScore },
+                  { label: 'Brightness', val: latestResult.psychoacoustics.brightnessScore },
+                  { label: 'Warmth', val: latestResult.psychoacoustics.warmthScore },
+                  { label: 'Harshness', val: latestResult.psychoacoustics.harshnessScore },
+                ].map((metric) => (
+                  <div key={metric.label} className="flex flex-col gap-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-text-muted">{metric.label}</span>
+                      <span className="font-mono tabular-nums font-medium text-text">
+                        {metric.val}%
+                      </span>
+                    </div>
+                    <div className="w-full bg-surface-2 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-accent h-full rounded-full"
+                        style={{ width: `${Math.min(100, Math.max(0, metric.val))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Remediation Recommendations */}
+          {latestResult.recommendedFixes && (
+            <div className="pt-4 border-t border-border grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="bg-surface-2/60 p-3 rounded-xl">
+                <span className="font-semibold text-text block mb-1">EQ Filtering</span>
+                <span className="text-text-muted leading-relaxed">
+                  {latestResult.recommendedFixes.eqAction}
+                </span>
+              </div>
+              <div className="bg-surface-2/60 p-3 rounded-xl">
+                <span className="font-semibold text-text block mb-1">Room Treatment</span>
+                <span className="text-text-muted leading-relaxed">
+                  {latestResult.recommendedFixes.roomTreatment}
+                </span>
+              </div>
+              <div className="bg-surface-2/60 p-3 rounded-xl">
+                <span className="font-semibold text-text block mb-1">Hardware / Gain</span>
+                <span className="text-text-muted leading-relaxed">
+                  {latestResult.recommendedFixes.hardwareFix}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Secondary Candidates */}
+          {latestResult.top2OtherNoises && latestResult.top2OtherNoises.length > 0 && (
+            <div className="flex items-center gap-2 text-xs text-text-muted flex-wrap">
+              <span className="font-medium text-text">Also considered:</span>
+              <span>{latestResult.top2OtherNoises.join(' · ')}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Classification History */}
+      {history.length > 1 && (
+        <div className="pt-4 border-t border-border flex flex-col gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-text-muted">
+            <History className="w-3.5 h-3.5 stroke-[1.5]" />
+            <span>Recent Classifications</span>
+          </div>
+          <div className="flex flex-col divide-y divide-border max-h-40 overflow-y-auto">
+            {history.slice(1).map((item, index) => (
+              <div
+                key={`${item.timestamp}-${index}`}
+                className="flex items-center justify-between py-2 text-xs gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-medium text-text capitalize truncate">
+                    {item.primarySound}
+                  </span>
+                  <span aria-hidden="true" className="text-text-muted">·</span>
+                  <span className="text-text-muted shrink-0">{item.category}</span>
+                </div>
+                <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                  <span className="text-accent font-medium">{item.confidence}%</span>
+                  <span className="text-text-muted">{item.timestamp}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
 };

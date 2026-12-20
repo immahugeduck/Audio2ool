@@ -8,6 +8,15 @@ export interface ScientificColorMapPreset extends ColorGradientPreset {
 
 export const COLOR_PRESETS: ScientificColorMapPreset[] = [
   {
+    id: 'spectra',
+    name: 'Spectra Gold',
+    description: 'Signature Obsidian → Burnished Copper → Signal Gold → Ivory Peak',
+    previewGradient: 'from-neutral-950 via-amber-500 to-amber-100',
+    colors: ['#7C4A10', '#E5A93C', '#F7DFAB'],
+    peakColor: '#FFF9EC',
+    glowColor: 'rgba(229, 169, 60, 0.36)',
+  },
+  {
     id: 'thermal',
     name: 'Thermal Neon',
     description: 'Calibrated Navy → Laser Cyan → Gold → Magenta Peak',

@@ -15,6 +15,9 @@ import {
   Palette,
   AlertCircle,
   Sparkles,
+  Sun,
+  Moon,
+  X,
 } from 'lucide-react';
 import {
   AudioEngineState,
@@ -23,11 +26,9 @@ import {
   NoiseBaselineProfile,
   VisualizerSettings,
   WorkspaceTab,
-  SOURCE_LABELS,
-  BANDS,
-  formatBandRange,
 } from '../types';
 import { getPresetById } from '../utils/colorGradients';
+import { SpectraLogo } from './SpectraLogo';
 
 interface SidebarProps {
   engineState: AudioEngineState;
@@ -46,7 +47,23 @@ interface SidebarProps {
   onOpenSettings: (initialSection?: 'color' | 'mic' | 'audio') => void;
   onOpenGuide: () => void;
   onOpenReport: () => void;
+  isDark: boolean;
+  onToggleTheme: () => void;
+  onCloseMobile?: () => void;
+  isMobileDrawer?: boolean;
 }
+
+const NAV_ITEMS: Array<{
+  id: WorkspaceTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'live', label: 'Visualizer', icon: Activity },
+  { id: 'tools', label: 'Frequency Tools', icon: Sliders },
+  { id: 'media', label: 'Media & Stream', icon: Music },
+  { id: 'recorder', label: 'Studio Recorder', icon: Disc },
+  { id: 'ai', label: 'AI Acoustic Lab', icon: Sparkles },
+];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   engineState,
@@ -65,256 +82,226 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   onOpenGuide,
   onOpenReport,
+  isDark,
+  onToggleTheme,
+  onCloseMobile,
+  isMobileDrawer = false,
 }) => {
   const currentWeighting = metrics.weighting || weighting;
   const weightingUnit =
     currentWeighting === 'A' ? 'dBA' : currentWeighting === 'C' ? 'dBC' : 'dBFS';
   const activeColorPreset = getPresetById(settings.spectrogramColorMap || settings.colorPresetId);
 
-  const stereo = metrics.stereo;
-  const fmtHz = (hz: number | null | undefined) =>
-    hz === null || hz === undefined ? '---' : hz >= 1000 ? `${(hz / 1000).toFixed(3)} kHz` : `${hz.toFixed(2)} Hz`;
-
   const bands = [
-    { label: `${BANDS.subBass.label} (${formatBandRange(BANDS.subBass)})`, value: metrics.subBass, barColor: 'bg-fuchsia-500' },
-    { label: `${BANDS.bass.label} (${formatBandRange(BANDS.bass)})`, value: metrics.bass, barColor: 'bg-cyan-400' },
-    { label: `${BANDS.mid.label} (${formatBandRange(BANDS.mid)})`, value: metrics.mid, barColor: 'bg-emerald-400' },
-    { label: `${BANDS.treble.label} (${formatBandRange(BANDS.treble)})`, value: metrics.treble, barColor: 'bg-amber-400' },
+    { label: 'Sub-Bass (20–60 Hz)', value: metrics.subBass },
+    { label: 'Bass (60–250 Hz)', value: metrics.bass },
+    { label: 'Midrange (250–4k Hz)', value: metrics.mid },
+    { label: 'Treble (4k–20k Hz)', value: metrics.treble },
   ];
 
   const isListening = engineState.sourceType === 'mic' || engineState.isPlaying;
 
+  const handleSelectNav = (tab: WorkspaceTab) => {
+    onSelectTab(tab);
+    onCloseMobile?.();
+  };
+
   return (
-    <aside className="w-full lg:w-80 xl:w-84 shrink-0 bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col lg:h-screen lg:sticky lg:top-0 select-none overflow-y-auto">
-      {/* 1. Brand Wordmark & Settings Trigger */}
-      <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="p-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400 shrink-0">
-            <Activity className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-base font-bold tracking-tight text-white truncate">
-              SPECTRA LAB
-            </h1>
-            <p className="text-[11px] text-slate-400 truncate">
-              Acoustic Spectrum &amp; Telemetry
-            </p>
-          </div>
-        </div>
+    <aside
+      aria-label="Workspace navigation and live telemetry"
+      className={`bg-surface text-text flex flex-col select-none overflow-y-auto ${
+        isMobileDrawer
+          ? 'w-[300px] max-w-[85vw] h-full border-r border-border'
+          : 'w-full lg:w-[276px] shrink-0 border-r border-border lg:h-screen lg:sticky lg:top-0'
+      }`}
+    >
+      {/* 1. Brand Wordmark & Utility Controls */}
+      <div className="px-4 h-16 border-b border-border flex items-center justify-between gap-2 shrink-0">
+        <SpectraLogo size="md" />
 
-        <button
-          onClick={() => onOpenSettings('color')}
-          id="btn-sidebar-open-settings-top"
-          className="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700/80 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-          title="Open Settings, Audio & Color Map Drawer"
-        >
-          <Settings className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Settings</span>
-        </button>
-      </div>
-
-      {/* 2. Workspace View Navigation */}
-      <div className="p-3 border-b border-slate-800 flex flex-col gap-1">
-        <div className="text-[11px] font-medium text-slate-400 px-2 pb-1">
-          Workspace Views
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-1 gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
-            onClick={() => onSelectTab('live')}
-            id="sidebar-tab-live"
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'live'
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-            }`}
+            type="button"
+            onClick={onToggleTheme}
+            id="btn-sidebar-theme-toggle"
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="w-10 h-10 rounded-xl hover:bg-surface-2 text-text-muted hover:text-text flex items-center justify-center cursor-pointer transition-colors duration-150 active:scale-[0.97]"
           >
-            <Mic className="w-4 h-4 shrink-0 text-cyan-400" />
-            <span className="truncate">Visualizer &amp; Calibration</span>
+            {isDark ? <Sun className="w-4 h-4 stroke-[1.5]" /> : <Moon className="w-4 h-4 stroke-[1.5]" />}
           </button>
 
           <button
-            onClick={() => onSelectTab('tools')}
-            id="sidebar-tab-tools"
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'tools'
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-            }`}
+            type="button"
+            onClick={() => {
+              onOpenSettings('color');
+              onCloseMobile?.();
+            }}
+            id="btn-sidebar-open-settings-top"
+            aria-label="Open instrument settings"
+            title="Settings"
+            className="w-10 h-10 rounded-xl hover:bg-surface-2 text-text-muted hover:text-text flex items-center justify-center cursor-pointer transition-colors duration-150 active:scale-[0.97]"
           >
-            <Sliders className="w-4 h-4 shrink-0 text-amber-400" />
-            <span className="truncate">Frequency Workbench &amp; RTA</span>
+            <Settings className="w-4 h-4 stroke-[1.5]" />
           </button>
 
-          <button
-            onClick={() => onSelectTab('media')}
-            id="sidebar-tab-media"
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'media'
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-            }`}
-          >
-            <Music className="w-4 h-4 shrink-0 text-indigo-400" />
-            <span className="truncate">Media &amp; Stream Analyzer</span>
-          </button>
-
-          <button
-            onClick={() => onSelectTab('recorder')}
-            id="sidebar-tab-recorder"
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'recorder'
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-            }`}
-          >
-            <Disc className="w-4 h-4 shrink-0 text-rose-400" />
-            <span className="truncate">Studio WAV Recorder</span>
-          </button>
-
-          <button
-            onClick={() => onSelectTab('ai')}
-            id="sidebar-tab-ai"
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'ai'
-                ? 'bg-purple-500/20 text-purple-200 border border-purple-500/50 shadow-sm shadow-purple-500/10'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-            }`}
-          >
-            <div className="flex items-center gap-2.5 truncate">
-              <Sparkles className="w-4 h-4 shrink-0 text-purple-400" />
-              <span className="truncate">AI Acoustic Lab</span>
-            </div>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">
-              Gemini
-            </span>
-          </button>
+          {isMobileDrawer && onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+              className="w-10 h-10 rounded-xl hover:bg-surface-2 text-text-muted hover:text-text flex items-center justify-center cursor-pointer transition-colors duration-150 active:scale-[0.97]"
+            >
+              <X className="w-4 h-4 stroke-[1.5]" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 3. Persistent Input & Mic Status Box (Isolated from Main Viewport) */}
-      <div className="p-3 border-b border-slate-800 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-slate-400">
-            Active Input Status
-          </span>
-          <button
-            onClick={() => onOpenSettings('mic')}
-            className="text-[11px] text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer"
-          >
-            Configure Mic &rarr;
-          </button>
-        </div>
+      {/* 2. Primary Workspace Navigation */}
+      <nav aria-label="Primary workspace views" className="p-3 border-b border-border flex flex-col gap-1">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectNav(item.id)}
+              id={`sidebar-tab-${item.id}`}
+              aria-current={isActive ? 'page' : undefined}
+              className={`min-h-[44px] px-3 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors duration-150 cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                isActive
+                  ? 'bg-accent-soft text-accent'
+                  : 'text-text-muted hover:text-text hover:bg-surface-2'
+              }`}
+            >
+              <Icon className="w-4 h-4 stroke-[1.5] shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+      {/* 3. Live Input Control Section (Flat separation, no nested cards) */}
+      <div className="px-4 py-4 border-b border-border flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {engineState.micActive && (
               <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  engineState.micActive
-                    ? 'bg-emerald-400 animate-pulse'
-                    : engineState.isPlaying
-                    ? 'bg-cyan-400'
-                    : 'bg-slate-600'
-                }`}
+                className="w-2 h-2 rounded-full bg-success shrink-0"
+                aria-hidden="true"
               />
-              <span className="text-xs font-mono font-bold text-slate-200 truncate">
-                {engineState.sourceType === 'mic'
-                  ? engineState.micActive
-                    ? 'MIC LIVE'
-                    : 'MIC STANDBY'
-                  : `SOURCE: ${SOURCE_LABELS[engineState.sourceType] ?? engineState.sourceType.toUpperCase()}`}
-              </span>
-            </div>
-
-            <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-              {metrics.fps} FPS
+            )}
+            <span className="text-xs font-medium text-text truncate">
+              {engineState.sourceType === 'mic'
+                ? engineState.micActive
+                  ? 'Live Microphone'
+                  : 'Mic Standby'
+                : engineState.sourceType === 'sample'
+                ? 'Demo Signal'
+                : engineState.sourceType === 'file'
+                ? 'Audio File'
+                : 'Stream Input'}
             </span>
           </div>
 
-          {engineState.isBluetoothConnected && (
-            <div className="flex items-center gap-1.5 text-[11px] text-cyan-300 font-mono truncate">
-              <Bluetooth className="w-3 h-3 text-cyan-400 shrink-0" />
-              <span className="truncate">
-                {engineState.bluetoothDeviceName || 'Bluetooth Audio Input'}
-              </span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-            <button
-              onClick={() => enableMicrophone(engineState.selectedDeviceId || undefined)}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                engineState.sourceType === 'mic' && engineState.micActive
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
-              }`}
-            >
-              <Mic className="w-3.5 h-3.5 shrink-0" />
-              <span>{engineState.micActive ? 'Mic Active' : 'Enable Mic'}</span>
-            </button>
-
-            <button
-              onClick={toggleMicMonitoring}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                engineState.micMonitoring
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-400'
-              }`}
-              title="Toggle live speaker pass-through monitoring"
-            >
-              {engineState.micMonitoring ? (
-                <Volume2 className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-              ) : (
-                <VolumeX className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>{engineState.micMonitoring ? 'Monitor ON' : 'Monitor OFF'}</span>
-            </button>
-          </div>
-
-          {/* Microphone Permission / Error Alert */}
-          {engineState.micError && (
-            <div className="mt-1 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] flex flex-col gap-1.5">
-              <div className="flex items-start gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                <span className="leading-snug">{engineState.micError}</span>
-              </div>
-              <div className="flex items-center gap-1.5 pt-0.5">
-                <button
-                  onClick={() => enableMicrophone(engineState.selectedDeviceId || undefined)}
-                  className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[10px] font-bold border border-rose-500/40 cursor-pointer transition-colors"
-                >
-                  Retry Mic
-                </button>
-                {loadSampleTrack && (
-                  <button
-                    onClick={() => loadSampleTrack('synthwave')}
-                    className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 text-[10px] font-semibold border border-slate-700 cursor-pointer transition-colors"
-                  >
-                    Demo Audio
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          <span className="text-xs font-mono tabular-nums text-text-muted shrink-0">
+            {metrics.fps} fps
+          </span>
         </div>
+
+        {engineState.isBluetoothConnected && (
+          <div className="flex items-center gap-1.5 text-xs text-accent truncate">
+            <Bluetooth className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
+            <span className="truncate">
+              {engineState.bluetoothDeviceName || 'Bluetooth Audio Input'}
+            </span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => enableMicrophone(engineState.selectedDeviceId || undefined)}
+            className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap active:scale-[0.97] ${
+              engineState.sourceType === 'mic' && engineState.micActive
+                ? 'bg-success-soft border-success/30 text-success'
+                : 'bg-accent text-accent-fg border-transparent hover:bg-accent-hover'
+            }`}
+          >
+            <Mic className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
+            <span>{engineState.micActive ? 'Mic Live' : 'Enable Mic'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleMicMonitoring}
+            className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap active:scale-[0.97] ${
+              engineState.micMonitoring
+                ? 'bg-warning-soft border-warning/30 text-warning'
+                : 'bg-surface-2 hover:bg-border text-text-muted hover:text-text border-border'
+            }`}
+            title="Toggle live speaker pass-through monitoring"
+          >
+            {engineState.micMonitoring ? (
+              <Volume2 className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
+            )}
+            <span>{engineState.micMonitoring ? 'Monitor On' : 'Monitor Off'}</span>
+          </button>
+        </div>
+
+        {engineState.micError && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-danger-soft border border-danger/25 text-danger text-xs flex flex-col gap-2"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 stroke-[1.5] shrink-0 mt-0.5" />
+              <span className="leading-snug">{engineState.micError}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => enableMicrophone(engineState.selectedDeviceId || undefined)}
+                className="px-2.5 py-1.5 rounded-lg bg-surface text-text text-xs font-medium border border-border hover:bg-surface-2 cursor-pointer transition-colors"
+              >
+                Retry Mic
+              </button>
+              {loadSampleTrack && (
+                <button
+                  type="button"
+                  onClick={() => loadSampleTrack('synthwave')}
+                  className="px-2.5 py-1.5 rounded-lg bg-surface text-text-muted hover:text-text text-xs font-medium border border-border cursor-pointer transition-colors"
+                >
+                  Demo Audio
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 4. High-Frequency Telemetry Readouts (Fixed-Geometry Tabular Box) */}
-      <div className="p-3 border-b border-slate-800 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-slate-400">
-            Live Frequency &amp; SPL Telemetry
-          </span>
-          {/* Weighting pill buttons */}
-          <div className="flex items-center gap-0.5 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+      {/* 4. Compact Tabular Telemetry Section */}
+      <div className="px-4 py-4 border-b border-border flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-text-muted">Peak Frequency</span>
+          <div
+            role="group"
+            aria-label="Frequency weighting"
+            className="flex items-center gap-0.5 bg-surface-2 p-0.5 rounded-lg border border-border"
+          >
             {(['Z', 'A', 'C'] as FrequencyWeighting[]).map((w) => (
               <button
                 key={w}
+                type="button"
                 onClick={() => setWeighting(w)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition-colors ${
+                className={`px-2 py-1 rounded-md text-xs font-mono font-medium cursor-pointer transition-colors duration-150 ${
                   currentWeighting === w
-                    ? 'bg-cyan-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-surface text-text shadow-xs'
+                    : 'text-text-muted hover:text-text'
                 }`}
                 title={`Switch to ${w}-Weighting`}
               >
@@ -324,183 +311,137 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Fixed-Height Prominent Frequency Card (Never wraps or shifts height) */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>Prominent Peak Frequency</span>
-            <span className="font-mono tabular-nums text-amber-300 font-semibold">
+        {/* Fixed-geometry primary peak readout */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-mono tabular-nums font-semibold text-text tracking-tight whitespace-nowrap">
+              {metrics.peakFrequencyHz > 16 ? metrics.peakFrequencyFormatted : '0.0 Hz'}
+            </span>
+            <span className="text-xs font-mono tabular-nums font-medium text-accent whitespace-nowrap">
               {metrics.peakFrequencyHz > 16 ? metrics.peakNoteName : '---'}
             </span>
           </div>
-
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-mono tabular-nums font-bold text-cyan-300 tracking-tight whitespace-nowrap">
-              {metrics.peakFrequencyHz > 16
-                ? metrics.peakFrequencyFormatted
-                : settings.minFreqHz > 20 || settings.maxFreqHz < 20000
-                ? 'No peak in span'
-                : '0.0 Hz'}
+          <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-text-muted">
+            <span>{metrics.peakFrequencyHz > 16 ? `${metrics.prominenceDb} dBFS` : '-100 dBFS'}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {metrics.distortion?.isToneDetected
+                ? `${metrics.distortion.thdPercent}% THD`
+                : `Floor ${profile.noiseFloorDb} dB`}
             </span>
-            <span className="text-xs font-mono tabular-nums text-slate-400 whitespace-nowrap">
-              {metrics.peakFrequencyHz > 16 ? `${metrics.prominenceDb} dBFS` : '-100 dBFS'}
-            </span>
-          </div>
-
-          {/* 3-Column Fixed Tabular Readouts: RMS, Peak, Crest */}
-          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80 text-center">
-            <div className="bg-slate-900/90 rounded-lg p-1.5 border border-slate-800/60">
-              <div className="text-[10px] text-slate-400">RMS ({weightingUnit})</div>
-              <div className="text-xs font-mono tabular-nums font-bold text-emerald-400 mt-0.5">
-                {metrics.rmsDb}
-              </div>
-            </div>
-            <div className="bg-slate-900/90 rounded-lg p-1.5 border border-slate-800/60">
-              <div className="text-[10px] text-slate-400">Peak dBFS</div>
-              <div className="text-xs font-mono tabular-nums font-bold text-amber-300 mt-0.5">
-                {metrics.peakDb}
-              </div>
-            </div>
-            <div className="bg-slate-900/90 rounded-lg p-1.5 border border-slate-800/60">
-              <div className="text-[10px] text-slate-400">Crest</div>
-              <div className="text-xs font-mono tabular-nums font-bold text-cyan-300 mt-0.5">
-                +{metrics.crestFactorDb} dB
-              </div>
-            </div>
           </div>
         </div>
 
-        {/* Stereo / Binaural Readout (per-channel, measured before EQ and pan) */}
-        <div id="stereo-readout" className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>{stereo?.isCarrierPair ? 'Binaural carrier L / R' : 'Stereo L / R dominant'}</span>
-            <span className="font-mono tabular-nums text-[10px] text-slate-500">
-              {stereo ? `±${(stereo.resolutionHz / 2).toFixed(2)} Hz bins` : ''}
-            </span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5 text-center">
-            <div className="bg-slate-900/90 rounded-lg p-1.5 border border-slate-800/60">
-              <div className="text-[10px] text-slate-400">Left</div>
-              <div id="stereo-left-hz" className="text-xs font-mono tabular-nums font-bold text-cyan-300 mt-0.5">
-                {fmtHz(stereo?.peakHzL)}
-              </div>
-            </div>
-            <div className="bg-slate-900/90 rounded-lg p-1.5 border border-slate-800/60">
-              <div className="text-[10px] text-slate-400">Right</div>
-              <div id="stereo-right-hz" className="text-xs font-mono tabular-nums font-bold text-pink-300 mt-0.5">
-                {fmtHz(stereo?.peakHzR)}
-              </div>
-            </div>
-            <div className="bg-slate-900/90 rounded-lg p-1.5 border border-slate-800/60">
-              <div className="text-[10px] text-slate-400">{stereo?.isBinaural || !stereo || stereo.beatHz === null || stereo.beatHz === 0 ? 'Beat' : 'L−R'}</div>
-              <div id="stereo-beat-hz" className="text-xs font-mono tabular-nums font-bold text-amber-300 mt-0.5">
-                {stereo && stereo.beatHz !== null ? `${stereo.beatHz.toFixed(2)} Hz` : '---'}
-              </div>
+        {/* 3-Column Tabular Readouts */}
+        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border">
+          <div>
+            <div className="text-[11px] text-text-muted">RMS ({weightingUnit})</div>
+            <div className="text-sm font-mono tabular-nums font-semibold text-text mt-0.5">
+              {metrics.rmsDb}
             </div>
           </div>
-          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400">
-            <span>Correlation</span>
-            <span id="stereo-correlation" className="text-slate-200 font-semibold">
-              {stereo && stereo.correlation !== null ? `${stereo.correlation >= 0 ? '+' : ''}${stereo.correlation.toFixed(2)}` : '---'}
-            </span>
-          </div>
-          {stereo && (stereo.resolutionHz > 1.5) && (
-            <div className="text-[10px] text-slate-500 leading-snug">
-              Tip: set FFT to 32768 for ~0.1 Hz binaural accuracy.
+          <div>
+            <div className="text-[11px] text-text-muted">Peak dBFS</div>
+            <div className="text-sm font-mono tabular-nums font-semibold text-text mt-0.5">
+              {metrics.peakDb}
             </div>
-          )}
+          </div>
+          <div>
+            <div className="text-[11px] text-text-muted">Crest</div>
+            <div className="text-sm font-mono tabular-nums font-semibold text-text mt-0.5">
+              +{metrics.crestFactorDb} dB
+            </div>
+          </div>
         </div>
 
         {/* 4-Band Live Energy Bars */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+        <div className="flex flex-col gap-2.5 pt-3 border-t border-border">
           {bands.map((b) => (
             <div key={b.label} className="flex flex-col gap-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-400 truncate">{b.label}</span>
-                <span className="font-mono tabular-nums font-bold text-slate-200 w-9 text-right">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-text-muted truncate">{b.label}</span>
+                <span className="font-mono tabular-nums font-medium text-text w-10 text-right">
                   {b.value}%
                 </span>
               </div>
-              <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+              <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
                 <div
-                  className={`h-full ${b.barColor} transition-all duration-75`}
+                  className="h-full bg-accent rounded-full transition-all duration-100"
                   style={{ width: `${Math.min(100, Math.max(0, b.value))}%` }}
                 />
               </div>
             </div>
           ))}
         </div>
-
-        {/* Fixed-Height THD & SNR Status Row */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px] font-mono tabular-nums">
-          <span className="text-slate-400">THD / Floor:</span>
-          <span className="text-slate-200 font-semibold">
-            {metrics.distortion && metrics.distortion.isToneDetected
-              ? `${metrics.distortion.thdPercent}% THD`
-              : metrics.distortion?.status === 'multi-tone'
-              ? 'THD N/A (multi-tone)'
-              : `${profile.noiseFloorDb} dB Floor`}
-          </span>
-          <span className="text-emerald-400 font-semibold">+{profile.snrDb} dB SNR</span>
-        </div>
       </div>
 
-      {/* 5. Global Calibration & Slide-Out Settings Controls */}
-      <div className="p-3 mt-auto flex flex-col gap-2">
-        {/* Quick Room Floor Calibration Trigger */}
+      {/* 5. Footer Utility Actions */}
+      <div className="p-4 mt-auto flex flex-col gap-2">
         <button
+          type="button"
           onClick={startCalibration}
           disabled={isCalibrating || !isListening}
           id="btn-sidebar-calibrate"
-          className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+          className={`min-h-[40px] w-full px-3 rounded-xl text-xs font-medium border flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer active:scale-[0.98] ${
             isCalibrating
-              ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-              : 'bg-slate-950 hover:bg-slate-800 border-slate-800 text-slate-200'
-          } ${!isListening ? 'opacity-50 cursor-not-allowed' : ''}`}
+              ? 'bg-warning-soft border-warning/30 text-warning'
+              : 'bg-surface-2 hover:bg-border border-border text-text'
+          } disabled:opacity-50 disabled:cursor-not-allowed`}
         >
-          <div className="flex items-center gap-2">
-            <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isCalibrating ? 'animate-spin' : ''}`} />
-            <span>
+          <span className="flex items-center gap-2 truncate">
+            <RefreshCw className={`w-3.5 h-3.5 stroke-[1.5] shrink-0 ${isCalibrating ? 'animate-spin' : ''}`} />
+            <span className="truncate">
               {isCalibrating
                 ? `Calibrating (${profile.calibrationProgress}%)`
                 : 'Calibrate Room Floor'}
             </span>
-          </div>
-          <span className="text-[10px] font-mono text-slate-400">
-            {profile.isCalibrated ? 'Calibrated' : '3s Sample'}
+          </span>
+          <span className="text-[11px] font-mono text-text-muted shrink-0">
+            {profile.isCalibrated ? 'Ready' : '3s'}
           </span>
         </button>
 
-        {/* Slide-Out Settings & Heatmap Color Scheme Button */}
         <button
-          onClick={() => onOpenSettings('color')}
+          type="button"
+          onClick={() => {
+            onOpenSettings('color');
+            onCloseMobile?.();
+          }}
           id="btn-sidebar-open-color-settings"
-          className="w-full px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-cyan-500/30 text-xs font-semibold text-cyan-300 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          className="min-h-[40px] w-full px-3 rounded-xl bg-surface-2 hover:bg-border border border-border text-xs font-medium text-text flex items-center justify-between gap-2 cursor-pointer transition-colors duration-150 active:scale-[0.98]"
         >
-          <div className="flex items-center gap-2">
-            <Palette className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Color Map &amp; Audio Settings</span>
-          </div>
-          <span className="text-[10px] font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
+          <span className="flex items-center gap-2 truncate">
+            <Palette className="w-3.5 h-3.5 stroke-[1.5] text-accent shrink-0" />
+            <span className="truncate">Color Map &amp; Audio</span>
+          </span>
+          <span className="text-[11px] font-mono text-text-muted shrink-0">
             {activeColorPreset.name.split(' ')[0]}
           </span>
         </button>
 
-        {/* Guide & Export Report Row */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 pt-1">
           <button
-            onClick={onOpenGuide}
+            type="button"
+            onClick={() => {
+              onOpenGuide();
+              onCloseMobile?.();
+            }}
             id="btn-sidebar-guide"
-            className="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-[40px] px-3 rounded-xl bg-surface hover:bg-surface-2 border border-border text-xs font-medium text-text-muted hover:text-text flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
           >
-            <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+            <BookOpen className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
             <span>Guide</span>
           </button>
           <button
-            onClick={onOpenReport}
+            type="button"
+            onClick={() => {
+              onOpenReport();
+              onCloseMobile?.();
+            }}
             id="btn-sidebar-report"
-            className="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-[40px] px-3 rounded-xl bg-surface hover:bg-surface-2 border border-border text-xs font-medium text-text-muted hover:text-text flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5 text-emerald-400" />
+            <FileText className="w-3.5 h-3.5 stroke-[1.5] shrink-0" />
             <span>Audit Report</span>
           </button>
         </div>

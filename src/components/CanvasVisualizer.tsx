@@ -57,8 +57,41 @@ const blendHexColors = (color1: string, color2: string, ratio: number): string =
 /**
  * Scientific Perceptual Colormap Transfer Function for 2D Spectrogram & 3D Waterfall
  */
-const mapSpectrogramColor = (tRaw: number, colormap: SpectrogramColorMap = 'thermal'): [number, number, number] => {
+const mapSpectrogramColor = (tRaw: number, colormap: SpectrogramColorMap = 'spectra'): [number, number, number] => {
   const t = Math.max(0, Math.min(1, tRaw));
+
+  if (colormap === 'spectra') {
+    // Signature Spectra Gold: Obsidian -> Burnished Bronze -> Signal Gold -> Warm Ivory
+    if (t < 0.25) {
+      const u = t / 0.25;
+      return [
+        Math.round(9 + 58 * u),
+        Math.round(10 + 30 * u),
+        Math.round(13 + 3 * u),
+      ];
+    } else if (t < 0.6) {
+      const u = (t - 0.25) / 0.35;
+      return [
+        Math.round(67 + 162 * u),
+        Math.round(40 + 129 * u),
+        Math.round(16 + 44 * u),
+      ];
+    } else if (t < 0.85) {
+      const u = (t - 0.6) / 0.25;
+      return [
+        Math.round(229 + 18 * u),
+        Math.round(169 + 54 * u),
+        Math.round(60 + 111 * u),
+      ];
+    } else {
+      const u = (t - 0.85) / 0.15;
+      return [
+        Math.round(247 + 8 * u),
+        Math.round(223 + 26 * u),
+        Math.round(171 + 65 * u),
+      ];
+    }
+  }
 
   if (colormap === 'viridis') {
     // ISO Perceptually Uniform Viridis: Deep Purple -> Blue -> Teal -> Green -> Yellow
@@ -138,12 +171,12 @@ const mapSpectrogramColor = (tRaw: number, colormap: SpectrogramColorMap = 'ther
 };
 
 const LAYER_COLORS = [
-  '#06b6d4', // Cyan
-  '#10b981', // Emerald
-  '#f59e0b', // Amber
-  '#ec4899', // Pink
-  '#8b5cf6', // Purple
-  '#f97316', // Orange
+  '#E5A93C', // Signal Gold
+  '#34C785', // Emerald
+  '#60A5FA', // Cobalt
+  '#F472B6', // Rose
+  '#A78BFA', // Violet
+  '#F97316', // Copper
 ];
 
 interface CanvasVisualizerProps {
@@ -396,7 +429,7 @@ export const CanvasVisualizer: React.FC<CanvasVisualizerProps> = ({
       // Active Sub-Band Frequency Span
       const minHz = Math.max(20, settings.minFreqHz || 20);
       const maxHz = Math.min(20000, Math.max(minHz + 50, settings.maxFreqHz || 20000));
-      const colorMap = settings.spectrogramColorMap || 'thermal';
+      const colorMap = settings.spectrogramColorMap || 'spectra';
 
       // -------------------------------------------------------------
       // DRAW SAVED REFERENCE SPECTRUM LAYERS
@@ -1324,40 +1357,53 @@ export const CanvasVisualizer: React.FC<CanvasVisualizerProps> = ({
     <div
       ref={containerRef}
       id="spectrum-canvas-container"
-      className="relative w-full h-[440px] md:h-[520px] bg-slate-950 rounded-2xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col group"
+      className="relative w-full h-[360px] sm:h-[440px] md:h-[520px] bg-[#07090D] rounded-xl border border-border shadow-[var(--shadow-soft)] overflow-hidden flex flex-col group"
     >
       {/* Top Bar Floating Controls on Canvas */}
-      <div className="absolute top-4 right-4 flex items-center gap-2 z-10 pointer-events-auto">
+      <div className="absolute top-3 right-3 flex items-center gap-2 z-10 pointer-events-auto">
         <button
+          type="button"
           onClick={exportSnapshot}
+          aria-label="Export PNG snapshot"
           title="Export PNG Snapshot"
           id="btn-export-snapshot"
-          className="p-2 bg-slate-900/80 hover:bg-slate-800 backdrop-blur-md text-slate-300 hover:text-white rounded-xl border border-slate-700/60 transition-all active:scale-95 shadow-md cursor-pointer"
+          className="w-10 h-10 bg-black/55 hover:bg-black/75 backdrop-blur-md text-white/80 hover:text-white rounded-xl border border-white/10 transition-colors duration-150 active:scale-[0.97] flex items-center justify-center cursor-pointer"
         >
-          <Camera className="w-4 h-4" />
+          <Camera className="w-4 h-4 stroke-[1.5]" />
         </button>
         <button
+          type="button"
           onClick={toggleFullscreen}
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
           title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Display'}
           id="btn-toggle-fullscreen"
-          className="p-2 bg-slate-900/80 hover:bg-slate-800 backdrop-blur-md text-slate-300 hover:text-white rounded-xl border border-slate-700/60 transition-all active:scale-95 shadow-md cursor-pointer"
+          className="w-10 h-10 bg-black/55 hover:bg-black/75 backdrop-blur-md text-white/80 hover:text-white rounded-xl border border-white/10 transition-colors duration-150 active:scale-[0.97] flex items-center justify-center cursor-pointer"
         >
-          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          {isFullscreen ? (
+            <Minimize2 className="w-4 h-4 stroke-[1.5]" />
+          ) : (
+            <Maximize2 className="w-4 h-4 stroke-[1.5]" />
+          )}
         </button>
       </div>
 
       {/* Toast Notification Banner */}
       {toastMessage && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 px-4 py-2 rounded-full font-bold text-xs shadow-xl flex items-center gap-2 border border-cyan-400/30">
-          <Sparkles className="w-3.5 h-3.5 animate-pulse" /> {toastMessage}
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute top-14 left-1/2 -translate-x-1/2 z-20 glass-panel text-text px-4 py-2 rounded-xl font-medium text-xs shadow-lg flex items-center gap-2 border border-border-strong"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
+          <span>{toastMessage}</span>
         </div>
       )}
 
       {/* HTML5 Canvas */}
       <div className="flex-1 w-full min-h-0 relative">
-        <canvas 
-          ref={canvasRef} 
-          className="w-full h-full block cursor-crosshair" 
+        <canvas
+          ref={canvasRef}
+          className="w-full h-full block cursor-crosshair"
           onMouseMove={(e) => {
             const canvas = canvasRef.current;
             if (!canvas) return;
@@ -1376,71 +1422,85 @@ export const CanvasVisualizer: React.FC<CanvasVisualizerProps> = ({
 
       {/* Collapsible Layers Manager Drawer */}
       {showLayersManager && savedLayers.length > 0 && (
-        <div className="bg-slate-950/95 border-t border-slate-800/85 p-3 max-h-[160px] overflow-y-auto z-10 backdrop-blur-md">
-          <div className="flex items-center justify-between mb-2 pb-1 border-b border-slate-800/60">
-            <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-cyan-400" />
-              Active Spectrum Overlays & Comparators
+        <div className="bg-surface border-t border-border p-3 max-h-[168px] overflow-y-auto z-10">
+          <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-border">
+            <h4 className="text-xs font-semibold text-text flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 stroke-[1.5] text-accent" />
+              Spectrum Overlays
             </h4>
             <button
+              type="button"
               onClick={() => setShowLayersManager(false)}
-              className="p-1 text-slate-500 hover:text-slate-300 hover:bg-slate-900 rounded-md transition-all cursor-pointer"
+              aria-label="Close overlays panel"
+              className="p-1.5 text-text-muted hover:text-text hover:bg-surface-2 rounded-lg transition-colors cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5 stroke-[1.5]" />
             </button>
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             {savedLayers.map((layer) => (
-              <div key={layer.id} className="flex items-center justify-between gap-3 bg-slate-900/60 border border-slate-800/50 p-2 rounded-lg text-xs">
-                {/* Name & input to edit */}
+              <div
+                key={layer.id}
+                className="flex items-center justify-between gap-3 bg-surface-2/60 border border-border px-2.5 py-1.5 rounded-lg text-xs"
+              >
                 <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <div className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm" style={{ backgroundColor: layer.color }} />
+                  <div
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: layer.color }}
+                  />
                   <input
                     type="text"
+                    aria-label="Overlay layer name"
                     value={layer.name}
                     onChange={(e) => renameLayer(layer.id, e.target.value)}
-                    className="bg-transparent border-b border-transparent hover:border-slate-700 focus:border-cyan-500 focus:outline-none text-slate-200 font-medium px-1 py-0.5 rounded transition-all w-full max-w-[150px] sm:max-w-xs truncate"
+                    className="bg-transparent border-b border-transparent hover:border-border-strong focus:border-accent focus:outline-none text-text font-medium px-1 py-0.5 rounded transition-colors w-full max-w-[160px] sm:max-w-xs truncate"
                   />
-                  <span className="text-[10px] text-slate-500 hidden sm:inline shrink-0">{layer.timestamp}</span>
+                  <span className="text-[11px] font-mono text-text-muted hidden sm:inline shrink-0">
+                    {layer.timestamp}
+                  </span>
                 </div>
 
-                {/* Controls (Visibility, Color change, Delete) */}
                 <div className="flex items-center gap-2 shrink-0">
-                  {/* Quick Color Selector */}
-                  <div className="flex items-center gap-1 bg-slate-950/50 p-1 rounded-md border border-slate-800/40">
+                  <div className="flex items-center gap-1 bg-surface p-1 rounded-md border border-border">
                     {LAYER_COLORS.map((color) => (
                       <button
                         key={color}
+                        type="button"
+                        aria-label={`Set overlay color ${color}`}
                         onClick={() => changeLayerColor(layer.id, color)}
-                        className={`w-3 h-3 rounded-full hover:scale-125 transition-all shrink-0 cursor-pointer ${
-                          layer.color === color ? 'ring-1 ring-offset-1 ring-offset-slate-950 ring-white scale-110' : 'opacity-60 hover:opacity-100'
+                        className={`w-3 h-3 rounded-full hover:scale-110 transition-transform shrink-0 cursor-pointer ${
+                          layer.color === color ? 'ring-2 ring-accent scale-110' : 'opacity-65 hover:opacity-100'
                         }`}
                         style={{ backgroundColor: color }}
                       />
                     ))}
                   </div>
 
-                  {/* Toggle Visibility */}
                   <button
+                    type="button"
                     onClick={() => toggleLayerVisibility(layer.id)}
-                    className={`p-1 rounded-md hover:bg-slate-800 border transition-all cursor-pointer ${
-                      layer.visible
-                        ? 'border-slate-850 text-slate-200'
-                        : 'border-slate-850/40 text-slate-600 hover:text-slate-400'
+                    aria-label={layer.visible ? 'Hide overlay' : 'Show overlay'}
+                    className={`p-1.5 rounded-lg hover:bg-surface border border-transparent transition-colors cursor-pointer ${
+                      layer.visible ? 'text-text' : 'text-text-muted opacity-60'
                     }`}
                     title={layer.visible ? 'Hide overlay' : 'Show overlay'}
                   >
-                    {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    {layer.visible ? (
+                      <Eye className="w-3.5 h-3.5 stroke-[1.5]" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 stroke-[1.5]" />
+                    )}
                   </button>
 
-                  {/* Delete */}
                   <button
+                    type="button"
                     onClick={() => deleteLayer(layer.id)}
-                    className="p-1 rounded-md hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 text-slate-500 hover:text-rose-400 transition-all cursor-pointer"
+                    aria-label="Delete overlay"
+                    className="p-1.5 rounded-lg hover:bg-danger-soft text-text-muted hover:text-danger transition-colors cursor-pointer"
                     title="Delete reference layer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5 stroke-[1.5]" />
                   </button>
                 </div>
               </div>
@@ -1449,64 +1509,63 @@ export const CanvasVisualizer: React.FC<CanvasVisualizerProps> = ({
         </div>
       )}
 
-      {/* Bottom Dashboard Bar for High-Precision Analyzers */}
-      <div className="bg-slate-900/95 border-t border-slate-800/80 p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs text-slate-300">
-        {/* Left side: Peak Hold Controls */}
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Peak Hold:</span>
+      {/* Bottom Analyzer Toolbar */}
+      <div className="bg-surface border-t border-border px-4 py-2.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 text-xs text-text">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-medium text-text-muted">Peak Hold</span>
           <button
+            type="button"
             onClick={() => setInfinitePeakHold(!infinitePeakHold)}
             id="btn-toggle-infinite-peak"
-            className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 font-semibold transition-all cursor-pointer ${
+            className={`min-h-[36px] px-3 rounded-lg border flex items-center gap-1.5 font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap active:scale-[0.97] ${
               infinitePeakHold
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 font-bold'
-                : 'bg-slate-950 border-slate-800 hover:bg-slate-850 text-slate-400 hover:text-slate-200'
+                ? 'bg-accent-soft border-accent-border text-accent'
+                : 'bg-surface-2 border-border text-text-muted hover:text-text'
             }`}
-            title="Toggle infinite peak hold (locks peak lines at maximum values)"
+            title="Toggle infinite peak hold"
           >
-            {infinitePeakHold ? <Pin className="w-3.5 h-3.5 rotate-45 text-amber-400" /> : <Pin className="w-3.5 h-3.5 opacity-60" />}
-            {infinitePeakHold ? 'Infinite Hold' : 'Decaying Peak'}
+            <Pin className={`w-3.5 h-3.5 stroke-[1.5] ${infinitePeakHold ? 'rotate-45' : ''}`} />
+            <span>{infinitePeakHold ? 'Infinite Hold' : 'Decaying Peak'}</span>
           </button>
-          
+
           <button
+            type="button"
             onClick={resetPeaks}
             id="btn-reset-peaks"
-            className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:bg-slate-850 hover:border-slate-700 text-slate-300 font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-            title="Reset current peak levels to zero"
+            className="min-h-[36px] px-3 rounded-lg bg-surface-2 border border-border hover:bg-border text-text-muted hover:text-text font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap active:scale-[0.97]"
+            title="Reset current peak levels"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-            Reset Peaks
+            <RefreshCw className="w-3.5 h-3.5 stroke-[1.5]" />
+            <span>Reset Peaks</span>
           </button>
         </div>
 
-        {/* Right side: Layering system */}
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Layers:</span>
-            <button
-              onClick={captureCurrentLayer}
-              disabled={!isPlaying && metrics.peakFrequencyHz === 0}
-              id="btn-capture-layer"
-              className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500/10 to-emerald-500/10 hover:from-cyan-500/20 hover:to-emerald-500/20 border border-cyan-500/30 hover:border-cyan-500/50 text-cyan-300 font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Capture current frequency spectrum envelope as a comparative overlay"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Capture Layer
-            </button>
-          </div>
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
+          <button
+            type="button"
+            onClick={captureCurrentLayer}
+            disabled={!isPlaying && metrics.peakFrequencyHz === 0}
+            id="btn-capture-layer"
+            className="min-h-[36px] px-3 rounded-lg bg-accent-soft hover:bg-accent/20 border border-accent-border text-accent font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.97]"
+            title="Capture current frequency spectrum envelope as a comparative overlay"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[1.5]" />
+            <span>Capture Layer</span>
+          </button>
 
           {savedLayers.length > 0 && (
             <button
+              type="button"
               onClick={() => setShowLayersManager(!showLayersManager)}
               id="btn-toggle-layers-manager"
-              className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-3 rounded-lg border flex items-center gap-1.5 font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap active:scale-[0.97] ${
                 showLayersManager
-                  ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                  : 'bg-slate-950 border-slate-800 hover:bg-slate-850 text-slate-400 hover:text-slate-200'
+                  ? 'bg-accent-soft border-accent-border text-accent'
+                  : 'bg-surface-2 border-border text-text-muted hover:text-text'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
-              Manage ({savedLayers.length})
+              <Layers className="w-3.5 h-3.5 stroke-[1.5]" />
+              <span>Overlays ({savedLayers.length})</span>
             </button>
           )}
         </div>
